@@ -1,0 +1,14 @@
+{
+"name":"citeweave",
+"version": "0.0.1",
+"description": "一个开源的知识与文献管理平台",
+"main": "index.js",
+"scripts": {
+  "hello":"echo hello,CiteWeave",
+  "test": "echo \"Error: no test specified\" && exit 1"
+},
+"keywords": [],
+"author":"",
+"license":"ISC",
+"type": "commonjs"
+}
