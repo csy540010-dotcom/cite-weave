@@ -1,0 +1,99 @@
+Cite Weave — Poppler 运行时（resources/poppler/）随附第三方组件声明
+================================================================================
+整理日期：2026-12-27
+适用目录：resources/poppler/（随安装包分发）
+实测清点：
+- bin/：12 个可执行文件 + 131 个 DLL，原目录无任何 LICENSE/COPYING/NOTICE；
+- share/poppler/：poppler-data 0.4.12 编码数据 + 许可文件（COPYING、COPYING.gpl2、COPYING.adobe、README）。
+
+一、Poppler 本体 — GPL（上游 COPYING 为 GPLv2 文本）
+--------------------------------------------------------------------------------
+- 版本：Poppler 26.09.0（resources/poppler/bin/pdftotext.exe 等 12 个工具；pdftotext version 26.09.0）
+- 版权：Poppler Developers；部分源自 Glyph & Cog, LLC（xpdf）
+- 上游：https://gitlab.freedesktop.org/poppler/poppler （tag poppler-26.09.0，commit e661b7b61a1b1feeb3193e5eced6274cc03e0ffa）
+- 许可原文：resources/licenses/poppler/COPYING
+  （取自 https://gitlab.freedesktop.org/poppler/poppler/-/raw/poppler-26.09.0/COPYING，17987 字节，GNU GPL v2 全文，
+   与本地 resources/poppler/share/poppler/COPYING.gpl2 逐字节相同）
+- 许可说明：上游 COPYING 为 GPLv2 文本；具体 "v2 only 或 or-later" 及聚合方式待法务确认（L-2），
+  or-later 情形下的 GPLv3 全文见 resources/licenses/poppler/COPYING.gpl3（GNU GPL v3 全文，35147 字节，
+  取自 poppler-data 仓库 POPPLER_DATA_0_4_12 的 COPYING.gpl3）。
+- 对应文件：bin/pdftotext.exe、pdftoppm.exe、pdftocairo.exe、pdftops.exe、pdftohtml.exe、pdfinfo.exe、
+  pdffonts.exe、pdfimages.exe、pdfattach.exe、pdfdetach.exe、pdfseparate.exe、pdfunite.exe，
+  以及 poppler.dll、poppler-cpp.dll、poppler-glib.dll。
+- 源码提供：见 resources/licenses/SOURCE-OFFER.md。
+
+二、poppler-data 0.4.12（share/poppler/）— 数据文件另附不同许可
+--------------------------------------------------------------------------------
+- 本地实测 resources/poppler/share/poppler/ 下 5 个文件与上游 poppler-data tag POPPLER_DATA_0_4_12
+  （commit af9f452b427d5ce8abe81ff98cc40c5f39fad90b）逐字节一致：
+  COPYING、COPYING.gpl2、COPYING.adobe、README、Makefile（Makefile 未复制进 resources/licenses/）。
+- 许可原文（副本见 resources/licenses/poppler/poppler-data/）：
+  * COPYING           — 说明三类数据的许可划分
+  * COPYING.adobe     — cMap 数据（Adobe 三条款类 BSD 许可）
+  * COPYING.gpl2      — cidToUnicode / nameToUnicode / unicodeMap 数据（GPLv2 全文）
+  * COPYING.gpl3      — 上述数据可选 GPLv3 的全文（补入 resources/licenses/poppler/COPYING.gpl3 与
+                         poppler-data/COPYING.gpl3；本地原目录缺失此文件，N-08）
+  * README            — poppler-data 说明（版权/来源）
+- 说明：poppler-data 编码数据许可不同于 Poppler 本体，不能替代 bin/ 的 GPL 义务。
+
+三、随附第三方 DLL 组件级归属（初步归类，需按实际构建来源逐项核对）
+--------------------------------------------------------------------------------
+> 以下映射整理自 docs/compliance/03-runtime-licenses.md §2.3，按 DLL 名称与常见构建来源归类；
+> 本文件不代替各组件许可全文。正式发布前仍需逐项确认构建来源并补齐对应许可文本。
+
+- Poppler 自身依赖：poppler.dll / poppler-cpp.dll / poppler-glib.dll（Poppler GPL）；
+  cairo.dll、cairo-gobject.dll、cairo-script-interpreter.dll（LGPL-2.1 或 MPL-1.1）；
+  gthread/glib/gobject/gmodule/gio-2.0-0.dll、girepository-2.0-0.dll（LGPL-2.1(+)/MPL-1.1）；
+  harfbuzz*.dll（MIT；-gobject/-icu 组合条款另见上游）；freetype.dll（FTL / GPLv2）；
+  fontconfig-1.dll（MIT 类）；expat.dll / libexpat.dll（MIT）；iconv.dll / intl-8.dll（LGPL-2.1）；
+  ffi-8.dll（MIT）；lcms2.dll（MIT）；jpeg8.dll / turbojpeg.dll（IJG/BSD 类）；openjp2.dll（BSD-2）；
+  libpng16.dll（libpng 许可）；tiff.dll（libtiff 许可）；Lerc.dll（Apache-2.0）；
+  pixman-1-0.dll（MIT）；graphite2.dll（LGPL-2.1 / MPL-2.0）；charset.dll（LGPL-2.1）；
+  zlib.dll（zlib）、zstd.dll（BSD-3）、deflate.dll（MIT）、libbz2.dll（BSD 类）、
+  liblzma.dll（公有领域类）、pcre2-*.dll（BSD-2）
+- 网络/加密：libcurl.dll（curl 许可）、libssh2.dll（BSD-3）、libssl-3-x64.dll / libcrypto-3-x64.dll
+  （OpenSSL，Apache-2.0）、krb5_64.dll / k5sprt64.dll / gssapi64.dll / comerr64.dll / kfwlogon.dll /
+  leashw64.dll / xpprof64.dll / psl-5.dll（MIT Kerberos，MIT）
+- ICU 78：icudt78.dll、icuin78.dll、icuuc78.dll、icuio78.dll、icutu78.dll、icutest78.dll
+  （另含 icudt/icuin/icuuc/icuio/icutu/icutest 无版本号转发类 DLL；Unicode License v3）
+- 编译器/系统运行库：msvcp140*.dll、concrt140.dll、vcamp140.dll、vccorlib140.dll、vcomp140.dll、
+  vcruntime140*.dll、ucrtbase.dll（MSVC 运行库，受 Visual Studio 可再分发许可约束，需核对再分发条款）；
+  api-ms-win-*.dll（Windows API 转发 DLL，非独立第三方作品）。
+- 本文件未附各 DLL 的许可全文；需逐项补齐（R2 剩余部分）。
+
+四、随包 DLL 文件清单（131 个，实测）
+--------------------------------------------------------------------------------
+- api-ms-win-* 转发 DLL（共 45 个）：api-ms-win-core-*、api-ms-win-crt-*（由 Windows/UCrt 提供，不单独列全文）
+- 其余 86 个：
+Lerc.dll, cairo-gobject.dll, cairo-script-interpreter.dll, cairo.dll, charset.dll, comerr64.dll,
+concrt140.dll, deflate.dll, expat.dll, ffi-8.dll, fontconfig-1.dll, freetype.dll, gio-2.0-0.dll,
+girepository-2.0-0.dll, glib-2.0-0.dll, gmodule-2.0-0.dll, gobject-2.0-0.dll, graphite2.dll,
+gssapi64.dll, gthread-2.0-0.dll, harfbuzz-cairo.dll, harfbuzz-gobject.dll, harfbuzz-gpu.dll,
+harfbuzz-icu.dll, harfbuzz-raster.dll, harfbuzz-subset.dll, harfbuzz-vector.dll, harfbuzz.dll,
+iconv.dll, icudt.dll, icudt78.dll, icuin.dll, icuin78.dll, icuio.dll, icuio78.dll, icutest.dll,
+icutest78.dll, icutu.dll, icutu78.dll, icuuc.dll, icuuc78.dll, intl-8.dll, jpeg8.dll, k5sprt64.dll,
+kfwlogon.dll, krb5_64.dll, krbcc64.dll, lcms2.dll, leashw64.dll, libbz2.dll, libcrypto-3-x64.dll,
+libcurl.dll, libexpat.dll, liblzma.dll, libpng16.dll, libssh2.dll, libssl-3-x64.dll, libtiff.dll,
+libzstd.dll, msvcp140.dll, msvcp140_1.dll, msvcp140_2.dll, msvcp140_atomic_wait.dll,
+msvcp140_codecvt_ids.dll, openjp2.dll, pcre2-16.dll, pcre2-32.dll, pcre2-8.dll, pcre2-posix.dll,
+pixman-1-0.dll, poppler-cpp.dll, poppler-glib.dll, poppler.dll, psl-5.dll, tiff.dll, turbojpeg.dll,
+ucrtbase.dll, vcamp140.dll, vccorlib140.dll, vcomp140.dll, vcruntime140.dll, vcruntime140_1.dll,
+vcruntime140_threads.dll, xpprof64.dll, zlib.dll, zstd.dll
+（含 Poppler 自身 3 个 DLL；共 131 个 DLL 与上方清单一致。）
+
+五、随附二进制逐组件许可全文归档（2026-12-27 追加，compliance-dll-models；上文一至四节原文保留未改）
+--------------------------------------------------------------------------------
+- 已为 bin/ 下 12 个 exe 与 131 个 DLL 所归属的上游项目取得官方许可原文，存于 dll-licenses/
+  （29 个 .txt；Poppler 本体 GPL-2.0-poppler.txt 与 ../COPYING 相同；多文件许可项目按上游文件顺序拼接
+  并逐段标注）。逐二进制映射、版本证据、来源 URL、参考 tag、获取日期（2026-12-27）、字节数与 sha256：
+  见 dll-licenses/INDEX.md。
+- 归属结论：12 个 exe 全部为 Poppler 26.09.0 命令行工具；131 个 DLL 中 86 个为非 api-ms-win 的
+  第三方/开源组件（其中 13 个为 Microsoft VC 运行库，属专有可再分发组件，不附开源许可全文），
+  45 个为 api-ms-win-* Windows API 转发 DLL（非独立第三方作品，不单独列许可）。
+- 版本未判定（归属明确）：cairo、libdeflate、libffi、fontconfig、graphite2、harfbuzz、libiconv/charset、
+  LERC、bzip2、openjpeg、PCRE2、pixman（12 个项目），许可文本取自对应上游项目，详见 INDEX.md §1/§2/§3。
+- 仍未确认/待办（INDEX.md §3）：打包来源 SBOM 与包版本清单未取得；psl-5.dll / krbcc64.dll 无版本资源
+  （按同批 MIT Kerberos for Windows 4.1 组件归类）；MSVC 运行库再分发条款未附全文；Poppler GPL 版本
+  （v2-only 或 or-later，法务 L-2）未定；双许可项目（cairo/freetype/graphite2）未书面选定分支；
+  LGPL 组件对应版本源码归档地址待补入 ../SOURCE-OFFER.md。
+- 本第五节为追加索引，不改变上文一至四节的组件归属与清单。

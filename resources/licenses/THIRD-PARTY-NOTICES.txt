@@ -1,0 +1,61 @@
+Cite Weave — 随安装包分发的第三方组件声明汇总（THIRD-PARTY-NOTICES.txt）
+================================================================================
+更新日期：2026-12-27
+适用范围：Cite Weave 安装包内 resources/ 随附的本地运行时（Windows x64）与相关第三方组件。
+配套文件：
+- THIRD_PARTY_LICENSES.md（仓库根，完整清单与说明）
+- ACKNOWLEDGEMENTS.md（仓库根，开源致谢）
+- licenses/upstream/（9 份上游复用项目 LICENSE 原文 + README）
+- resources/licenses/SOURCE-OFFER.md（GPL/AGPL 源代码提供说明与 ≥3 年书面要约）
+- resources/licenses/README.md（本目录索引）
+
+一、Python PDF2ZH 运行时（resources/pdf2zh-runtime/，Python 3.12.10）
+--------------------------------------------------------------------------------
+- Python 解释器：PSF-2.0 及历史许可 —— 全文见 pdf2zh-runtime/PYTHON-LICENSE.txt
+- 133 个 Python 发行包的许可文本：pdf2zh-runtime/COPIED-LICENSES.txt（128 个包自带许可文件，共 171 个文件原样汇总）
+- dist-info 未自带许可文件的 5 个包（ffmpy 1.0.0 MIT、gradio_client 1.10.4 Apache-2.0、onnxruntime 1.32.0 MIT、
+  tencentcloud-sdk-python-common 3.1.229 Apache-2.0、tencentcloud-sdk-python-tmt 3.1.129 Apache-2.0）：
+  许可原文见 pdf2zh-runtime/MISSING-PACKAGE-LICENSES.txt
+- 版本锁定清单：pdf2zh-runtime/requirements-lock.txt（133 个包，重建自 dist-info METADATA）
+- 随包 GPL/AGPL 组件（pdf2zh-next 2.10.2 AGPL-3.0、BabelDOC 0.7.1 AGPL-3.0、PyMuPDF 1.28.2 AGPL-3.0/商业双许可、
+  Levenshtein 0.28.0 GPL-2.0-or-later）：源码获取方式与书面要约见 SOURCE-OFFER.md
+- 逐包名称/版本/许可字段：licenses/runtime-python-packages.csv（仓库根 licenses/）
+
+二、Tesseract OCR 运行时（resources/tesseract/）
+--------------------------------------------------------------------------------
+- Tesseract 5.4.0.20240606：Apache-2.0 —— 全文见 tesseract/LICENSE-tesseract.txt
+- Leptonica 1.84.1：BSD-2-Clause —— 全文见 tesseract/LICENSE-leptonica.txt
+- 51 个随附 DLL 与 tessdata 语言模型：组件归属与清单见 tesseract/DLL-NOTICES.txt
+  39 份许可文本及逐文件归属见 tesseract/dll-licenses/INDEX.md。
+
+三、Poppler PDF 工具（resources/poppler/）
+--------------------------------------------------------------------------------
+- Poppler 26.09.0 本体：GPL（上游 COPYING 为 GPLv2 全文）—— 见 poppler/COPYING；GPLv3 全文见 poppler/COPYING.gpl3
+- poppler-data 0.4.12 编码数据：COPYING / COPYING.adobe / COPYING.gpl2 / COPYING.gpl3 / README
+  —— 见 poppler/poppler-data/
+- 12 个 exe + 131 个 DLL 的组件归属与清单见 poppler/DLL-NOTICES.txt
+  29 份许可文本及逐文件归属见 poppler/dll-licenses/INDEX.md。微软运行库再分发条件另行核实。
+- 源码提供：见 SOURCE-OFFER.md
+
+四、PDF2ZH 随包缓存与运行期下载资产
+--------------------------------------------------------------------------------
+- BabelDOC 字体/版面模型/cmap、CSL 样式与语言包等不随安装包分发，来源与许可说明见
+  runtime-assets/DOWNLOADED-AT-RUNTIME.md 与 runtime-assets/MODELS-AND-ASSETS.md
+  （随包的运行期缓存仅 tiktoken o200k_base 编码缓存，tiktoken 代码 MIT；版面模型权重许可定性、MaruBuri 字体与 cmap 许可待法务/上游确认，见 docs/compliance/06-dll-and-model-licenses.md）。
+- PDF2ZH 缓存仅随包提供 tiktoken o200k_base。资产明细见 runtime-assets/MODELS-AND-ASSETS.md。
+  版面模型权重卡标注 Apache-2.0，代码仓库标注 AGPL-3.0，适用范围待核。MaruBuri 与 cmap 许可仍待确认。
+
+五、上游复用项目（参考/改写自 Zotero 生态开源插件等）
+--------------------------------------------------------------------------------
+- Jasminum（AGPL-3.0）、zotero-reference（AGPL-3.0）、zotero-reference-linker（MIT）、reference-guard（MIT）、
+  zotero-style（AGPL-3.0）、easyscholar-mcp（MIT）、zotero-updateifsE（AGPL-3.0）、
+  LLM-for-Zotero（AGPL-3.0）、zotero-ocr（AGPL-3.0）
+- 上游 LICENSE 原文副本见 licenses/upstream/（仓库根）；复用范围与修改说明见 THIRD_PARTY_LICENSES.md 第 2、3 节。
+
+六、其他
+--------------------------------------------------------------------------------
+- 前端/Node 依赖（Electron、React、pdfjs-dist、citeproc、katex 等）逐项许可见 THIRD_PARTY_LICENSES.md 第 1、4、5 节
+  与安装包内 Electron 生成的 LICENSES.chromium.html。
+- citeproc-js（CPAL-1.0 OR AGPL-1.0）兼容性待法务确认（R4），本文件不构成法律意见。
+- 部分 DLL 版本及多许可分支仍待核对。LGPL 上游源码归档与未确认项见 SOURCE-OFFER.md §2.3。
+================================================================================

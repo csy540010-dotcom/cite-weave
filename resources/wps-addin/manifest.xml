@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JsPlugin>
+  <ApiVersion>1.0.0</ApiVersion>
+  <Name>CiteWeave</Name>
+  <Description>CiteWeave 文献引用插件：在 WPS 文字中插入引用角标、刷新编号、生成参考文献表与交叉引用。</Description>
+</JsPlugin>

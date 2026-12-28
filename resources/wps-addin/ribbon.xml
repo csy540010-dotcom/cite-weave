@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<customUI onLoad="OnAddinLoad">
+  <ribbon startFromScratch="false">
+    <tabs>
+      <tab id="cwTab" label="CiteWeave">
+        <group id="cwGroup" label="文献引用">
+          <button id="cwInsert" label="插入引用" onAction="cwInsertCitation" getImage="cwGetImage" size="large" supertip="打开 CiteWeave 选文献窗，选中后自动在光标处生成上标角标并重排参考文献"/>
+          <button id="cwRefresh" label="刷新引用" onAction="cwRefreshCitations" getImage="cwGetImage" size="large" supertip="按当前样式重新渲染全部引用角标与参考文献表"/>
+          <button id="cwBib" label="插入参考文献" onAction="cwInsertBibliography" getImage="cwGetImage" size="large" supertip="在文末生成/重建带书签的参考文献表"/>
+          <button id="cwCrossref" label="交叉引用" onAction="cwInsertCrossReference" getImage="cwGetImage" size="large" supertip="把文档里所有正常引用自动转成自动引用（REF 域，随编号更新）；没有正常引用时可手动选择交叉引用目标"/>
+        </group>
+        <group id="cwGroupStatus" label="连接">
+          <button id="cwStatus" label="检查连接" onAction="cwCheckConnection" getImage="cwGetImage" size="large" supertip="检测 CiteWeave 是否正在运行并显示连接结果"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>插入交叉引用</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #f7f6fb; color: #24242a; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; font-size: 13px; }
+  body { padding: 14px 16px 16px; }
+  h3 { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #1f1f27; }
+  .hint { margin: 0 0 8px; color: #7b7b89; font-size: 12px; line-height: 1.6; }
+  .group-title { margin: 8px 0 0; color: #7a6fb0; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; }
+  #list { display: flex; flex-direction: column; gap: 6px; }
+  .item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid #e7e4f2; border-radius: 9px; background: #ffffff; color: #2b2b33; font-size: 12.5px; text-align: left; cursor: pointer; }
+  .item:hover { border-color: #c9bff5; background: #f6f3ff; }
+  .item .label { flex: none; min-width: 28px; padding: 1px 7px; border-radius: 6px; background: #ede9fd; color: #5a49c4; font-weight: 700; font-size: 12px; text-align: center; }
+  .item .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6d6d7a; font-size: 12px; }
+  .item .go { flex: none; color: #6c5ce7; font-size: 11.5px; font-weight: 600; }
+  .empty { padding: 12px; border: 1px dashed #dedbe9; border-radius: 9px; background: #ffffff; color: #8a8a99; font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <h3>插入交叉引用</h3>
+  <p class="hint">选择正文中的引用角标、参考文献条目或参考文献编号，在光标处插入随编号自动更新的交叉引用（REF 域）。</p>
+  <div id="list"></div>
+  <div id="empty" class="empty" style="display:none"></div>
+  <div id="loading" class="empty">正在读取文档书签…</div>
+  <script>
+    (function () {
+      var CITE_PREFIX = 'CiteWeaveCite_'
+      var CITE_SUPER_PREFIX = 'CiteWeaveCiteS_'
+      var REF_PREFIX = 'CiteWeaveRef_'
+      var NUM_PREFIX = 'CiteWeaveNum_'
+      var app = (function () {
+        try { if (window.Application) return window.Application } catch (e) {}
+        try { if (typeof wps !== 'undefined' && wps.WpsApplication) return wps.WpsApplication() } catch (e2) {}
+        return null
+      })()
+      function trim(value) { return String(value || '').replace(/^\s+|\s+$/g, '') }
+      function insert(name, useSuper) {
+        if (!app || !app.ActiveDocument) return
+        try {
+          var doc = app.ActiveDocument
+          var field = doc.Fields.Add(app.Selection.Range, -1, 'REF ' + name + ' \\h', false)
+          try { field.Update() } catch (e) {}
+          if (useSuper) { try { field.Result.Font.Superscript = true } catch (e1) {} }
+          try { var end = field.Result.End + 1; app.Selection.SetRange(end, end) } catch (e2) {}
+        } catch (err) {
+          try { alert('插入交叉引用失败：' + (err && err.message ? err.message : String(err))) } catch (e3) {}
+          return
+        }
+        try { window.close() } catch (e4) {}
+      }
+      function addGroupTitle(text) {
+        var list = document.getElementById('list')
+        var div = document.createElement('div')
+        div.className = 'group-title'
+        div.textContent = text
+        list.appendChild(div)
+      }
+      function addItem(label, text, goText, name, useSuper) {
+        var list = document.getElementById('list')
+        var btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'item'
+        var labelEl = document.createElement('span')
+        labelEl.className = 'label'
+        labelEl.textContent = label
+        var textEl = document.createElement('span')
+        textEl.className = 'text'
+        textEl.textContent = text
+        var goEl = document.createElement('span')
+        goEl.className = 'go'
+        goEl.textContent = goText
+        btn.appendChild(labelEl)
+        btn.appendChild(textEl)
+        btn.appendChild(goEl)
+        btn.addEventListener('click', function () { insert(name, useSuper) })
+        list.appendChild(btn)
+      }
+      function render() {
+        var empty = document.getElementById('empty')
+        var loading = document.getElementById('loading')
+        if (loading && loading.parentNode) loading.parentNode.removeChild(loading)
+        if (!app || !app.ActiveDocument) {
+          empty.style.display = 'block'
+          empty.textContent = '未连接到 WPS 文档，请关闭后重试。'
+          return
+        }
+        var doc = app.ActiveDocument
+        var cites = []
+        var refs = []
+        var nums = []
+        for (var i = 1; i <= doc.Bookmarks.Count; i++) {
+          var bm = doc.Bookmarks.Item(i)
+          var name = String(bm.Name || '')
+          if (name.indexOf(CITE_PREFIX) === 0 || name.indexOf(CITE_SUPER_PREFIX) === 0) {
+            var seq = parseInt(name.replace(/^CiteWeaveCiteS?_/, ''), 10) || 0
+            cites.push({
+              name: name,
+              seq: seq,
+              marker: trim(bm.Range.Text),
+              sup: name.indexOf(CITE_SUPER_PREFIX) === 0
+            })
+          } else if (name.indexOf(REF_PREFIX) === 0) {
+            var raw = trim(bm.Range.Text)
+            var space = raw.indexOf(' ')
+            refs.push({
+              name: name,
+              label: space > 0 ? raw.slice(0, space) : raw || name,
+              text: space > 0 ? raw.slice(space + 1) : ''
+            })
+          } else if (name.indexOf(NUM_PREFIX) === 0) {
+            nums.push({
+              name: name,
+              marker: trim(bm.Range.Text) || name.slice(NUM_PREFIX.length)
+            })
+          }
+        }
+        cites.sort(function (a, b) { return a.seq - b.seq })
+        var list = document.getElementById('list')
+        if (!cites.length && !refs.length && !nums.length) {
+          empty.style.display = 'block'
+          empty.textContent = '文档里还没有 CiteWeave 引用或参考文献书签，请先在「CiteWeave」功能区插入引用。'
+          return
+        }
+        if (cites.length) {
+          addGroupTitle('正文中的引用角标（可直接交叉引用）')
+          for (var c = 0; c < cites.length; c++) {
+            addItem(
+              cites[c].marker || ('引用 ' + cites[c].seq),
+              cites[c].sup ? '上标引用角标 · 随刷新引用自动更新' : '正文引用角标 · 随刷新引用自动更新',
+              '插入',
+              cites[c].name,
+              cites[c].sup
+            )
+          }
+        }
+        if (refs.length) {
+          addGroupTitle('参考文献条目')
+          for (var r = 0; r < refs.length; r++) {
+            addItem(refs[r].label, refs[r].text, '插入', refs[r].name, false)
+          }
+        }
+        if (nums.length) {
+          addGroupTitle('参考文献编号（自动引用）')
+          for (var n = 0; n < nums.length; n++) {
+            addItem(nums[n].marker, '编号书签 · REF 域随刷新自动更新', '插入', nums[n].name, false)
+          }
+        }
+      }
+      render()
+    })()
+  </script>
+</body>
+</html>

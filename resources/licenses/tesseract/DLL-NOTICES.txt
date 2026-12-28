@@ -1,0 +1,84 @@
+Cite Weave — Tesseract OCR 运行时（resources/tesseract/）随附第三方组件声明
+================================================================================
+整理日期：2026-12-27
+适用目录：resources/tesseract/（随安装包分发）
+实测清点：1 个可执行文件 tesseract.exe、51 个 DLL、tessdata/ 下 2 个语言模型
+         （chi_sim.traineddata、eng.traineddata）；目录内没有上游 LICENSE/COPYING/NOTICE 文件。
+
+一、直接组件与许可（已归档全文）
+--------------------------------------------------------------------------------
+1. Tesseract OCR 5.4.0.20240606 — Apache-2.0
+   - 版权：Google LLC / tesseract-ocr contributors；构建：UB Mannheim 5.4.0.20240606（2024-06-06）
+   - 上游：https://github.com/tesseract-ocr/tesseract （tag 5.4.0，commit 1be261dc226d49bdcad0ab2fcb10f8395edc1225）
+   - 许可原文：resources/licenses/tesseract/LICENSE-tesseract.txt
+     （取自 https://raw.githubusercontent.com/tesseract-ocr/tesseract/5.4.0/LICENSE，11358 字节，Apache-2.0）
+   - 对应文件：tesseract.exe、libtesseract-5.dll
+
+2. Leptonica 1.84.1 — BSD-2-Clause
+   - 版权：Dan Bloomberg 及贡献者（Copyright (C) 2001-2020 Leptonica）
+   - 上游：https://github.com/DanBloomberg/leptonica （tag 1.84.1，commit 7e803e73511fbd320f01314c141d35d2b8491dde）
+   - 许可原文：resources/licenses/tesseract/LICENSE-leptonica.txt
+     （取自 https://raw.githubusercontent.com/DanBloomberg/leptonica/1.84.1/leptonica-license.txt，1521 字节）
+   - 对应文件：libleptonica-6.dll
+
+3. tessdata 语言数据（tessdata/chi_sim.traineddata、tessdata/eng.traineddata）
+   - 来源：Tesseract 官方 tessdata（UB Mannheim 构建随附的 5.4.0 训练数据）；许可 Apache-2.0
+   - 具体模型版本/校验值需按随包二进制与上游 tessdata_fast/tessdata_best 发布记录核对（尚未逐项留档）
+   - osd.traineddata 不随包。
+
+二、随附第三方 DLL 组件级归属（初步归类，需按实际构建来源逐项核对）
+--------------------------------------------------------------------------------
+> 以下映射整理自 docs/compliance/03-runtime-licenses.md §2.2，按 DLL 名称与常见 MSYS2/mingw-w64
+> 打包来源归类；本文件不代替各组件许可全文。正式对外发布前仍需逐项确认构建来源并补齐对应许可文本。
+
+- 图像/压缩：libpng16-16.dll（libpng 许可）、libjpeg-8.dll（IJG/BSD 类）、libtiff-6.dll（libtiff 许可）、
+  libwebp-7.dll / libwebpmux-3.dll / libsharpyuv-0.dll（BSD-3）、libopenjp2-7.dll（BSD-2）、
+  libgif-7.dll、libjbig-0.dll、zlib1.dll（zlib）、libzstd.dll（BSD-3）、liblz4.dll（BSD-2）、
+  liblzma-5.dll（公有领域类）、libbz2-1.dll（BSD 类）、libdeflate.dll（MIT）、
+  libLerc.dll（Apache-2.0）、libbrotlicommon.dll / libbrotlidec.dll（MIT）
+- 文本/压缩/归档：libarchive-13.dll（BSD-2-Clause）、libexpat-1.dll（MIT）、
+  libpcre2-8-0.dll（BSD-2）、libffi-8.dll（MIT）、libiconv-2.dll（LGPL-2.1）、libintl-8.dll（LGPL-2.1）、
+  libdatrie-1.dll（LGPL-2.1）
+- 字体/排版：libfreetype-6.dll（FTL / GPLv2）、libfontconfig-1.dll（MIT 类）、
+  libharfbuzz-0.dll（MIT）、libgraphite2.dll（LGPL-2.1 / MPL-2.0 双许可）、
+  libfribidi-0.dll（LGPL-2.1）、libthai-0.dll（LGPL-2.1）、libpixman-1-0.dll（MIT）
+- glib/cairo/pango：libglib-2.0-0.dll、libgio-2.0-0.dll、libgobject-2.0-0.dll、libgmodule-2.0-0.dll、
+  libcairo-2.dll、libpango-1.0-0.dll、libpangocairo-1.0-0.dll、libpangoft2-1.0-0.dll、
+  libpangowin32-1.0-0.dll（LGPL-2.1 或 LGPL-2.1+；cairo 为 LGPL-2.1 或 MPL-1.1）
+- 加密：libcrypto-3-x64.dll（OpenSSL，Apache-2.0）
+- ICU：libicudt75.dll、libicuin75.dll、libicuuc75.dll（Unicode License v3，ICU 75）
+- GCC/运行时：libgcc_s_seh-1.dll、libstdc++-6.dll（GPL-3.0 with GCC Runtime Library Exception）、
+  libwinpthread-1.dll（MIT）
+- MSVC 运行库（若随包由系统/运行时提供，需按再分发条款核对）：未在本目录出现 msvcp/vcruntime。
+
+> 上述 LGPL 组件以独立 DLL 动态链接形式随包：需附 LGPL 文本、提供对应源码链接并允许用户替换 DLL；
+> 具体版本与源码归档地址待逐项核对。本文件未附各 DLL 的许可全文，属 R2 尚未完全关闭的剩余部分。
+
+三、随包 DLL 文件清单（51 个，实测）
+--------------------------------------------------------------------------------
+libLerc.dll, libarchive-13.dll, libb2-1.dll, libbrotlicommon.dll, libbrotlidec.dll, libbz2-1.dll,
+libcairo-2.dll, libcrypto-3-x64.dll, libdatrie-1.dll, libdeflate.dll, libexpat-1.dll, libffi-8.dll,
+libfontconfig-1.dll, libfreetype-6.dll, libfribidi-0.dll, libgcc_s_seh-1.dll, libgif-7.dll,
+libgio-2.0-0.dll, libglib-2.0-0.dll, libgmodule-2.0-0.dll, libgobject-2.0-0.dll, libgraphite2.dll,
+libharfbuzz-0.dll, libiconv-2.dll, libicudt75.dll, libicuin75.dll, libicuuc75.dll, libintl-8.dll,
+libjbig-0.dll, libjpeg-8.dll, libleptonica-6.dll, liblz4.dll, liblzma-5.dll, libopenjp2-7.dll,
+libpango-1.0-0.dll, libpangocairo-1.0-0.dll, libpangoft2-1.0-0.dll, libpangowin32-1.0-0.dll,
+libpcre2-8-0.dll, libpixman-1-0.dll, libpng16-16.dll, libsharpyuv-0.dll, libstdc++-6.dll,
+libtesseract-5.dll, libthai-0.dll, libtiff-6.dll, libwebp-7.dll, libwebpmux-3.dll,
+libwinpthread-1.dll, libzstd.dll, zlib1.dll
+
+四、DLL 逐组件许可全文归档（2026-12-27 追加，compliance-dll-models；上文一至三节原文保留未改）
+--------------------------------------------------------------------------------
+- 已为上述 52 个二进制（tesseract.exe + 51 个 DLL）所归属的 39 个上游项目取得官方许可原文，
+  存于 dll-licenses/（39 个 .txt，其中 tesseract、leptonica 为 ../LICENSE-tesseract.txt、
+  ../LICENSE-leptonica.txt 的同内容副本；多许可项目按上游文件顺序拼接并逐段标注）。
+- 逐二进制映射（二进制 → 上游项目 → 版本及证据 → 许可 → 许可全文）、每个许可文件的来源 URL、
+  参考 tag、获取日期（2026-12-27）、字节数与 sha256：见 dll-licenses/INDEX.md。
+- 归属结论：52 个二进制全部可归入明确上游项目（无「归属不明」项）；其中 13 个项目版本「未判定」
+  （libb2、brotli、bzip2、libdatrie、libdeflate、libffi、giflib、graphite2、libthai、libwebp、
+  libLerc、zlib，以及 GCC 运行库精确版本），leptonica 1.84.1 与 ICU 75 沿用既有核查记录，
+  均已在 INDEX.md §1 标注证据来源，未做猜测。
+- 仍未确认/待办（INDEX.md §3）：打包来源 SBOM 与 MSYS2 包版本清单未取得；双许可项目
+  （cairo LGPL-2.1-only/MPL-1.1、freetype FTL/GPLv2、graphite2 LGPL-2.1+/MPL/GPLv2+）未书面选定分支；
+  LGPL 组件对应版本源码归档地址待补入 ../SOURCE-OFFER.md。
+- 本第四节为追加索引，不改变上文一至三节的组件归属与清单。

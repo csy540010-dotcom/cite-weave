@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-27",
+  "note": "集中存放的 Python 第三方包许可原文（对应 site-packages 中 dist-info 未自带 LICENSE 的 5 个包）。审计脚本按本映射校验：dist-info 必须存在于运行时且版本与映射一致，映射的许可文件必须存在、非空且 sha256 与记录一致。不修改第三方发行包目录。",
+  "packages": {
+    "ffmpy-1.0.0.dist-info": {
+      "name": "ffmpy",
+      "version": "1.0.0",
+      "license": "MIT",
+      "file": "packages/ffmpy-1.0.0/LICENSE",
+      "bytes": 1059,
+      "sha256": "19ee5defbb6148c54c2d605adddbb49e37b1f37fbf18e5b45e4e1fae94be5331",
+      "source": "https://raw.githubusercontent.com/Ch00k/ffmpy/1.0.0/LICENSE"
+    },
+    "gradio_client-1.10.4.dist-info": {
+      "name": "gradio_client",
+      "version": "1.10.4",
+      "license": "Apache-2.0",
+      "file": "packages/gradio_client-1.10.4/LICENSE",
+      "bytes": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source": "https://raw.githubusercontent.com/gradio-app/gradio/gradio%405.35.0/LICENSE"
+    },
+    "onnxruntime-1.32.0.dist-info": {
+      "name": "onnxruntime",
+      "version": "1.32.0",
+      "license": "MIT",
+      "file": "packages/onnxruntime-1.32.0/LICENSE",
+      "bytes": 1094,
+      "sha256": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674",
+      "source": "local bundled file: resources/pdf2zh-runtime/python/Lib/site-packages/onnxruntime/LICENSE (same content as https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE)"
+    },
+    "tencentcloud_sdk_python_common-3.1.229.dist-info": {
+      "name": "tencentcloud-sdk-python-common",
+      "version": "3.1.229",
+      "license": "Apache-2.0",
+      "file": "packages/tencentcloud_sdk_python_common-3.1.229/LICENSE",
+      "bytes": 11351,
+      "sha256": "009c8843a98fcd3a6c167ea2d1c1ba38f55d849f3997f99f768391ec9e039d1c",
+      "source": "https://raw.githubusercontent.com/TencentCloud/tencentcloud-sdk-python/3.1.229/LICENSE"
+    },
+    "tencentcloud_sdk_python_tmt-3.1.129.dist-info": {
+      "name": "tencentcloud-sdk-python-tmt",
+      "version": "3.1.129",
+      "license": "Apache-2.0",
+      "file": "packages/tencentcloud_sdk_python_tmt-3.1.129/LICENSE",
+      "bytes": 11351,
+      "sha256": "009c8843a98fcd3a6c167ea2d1c1ba38f55d849f3997f99f768391ec9e039d1c",
+      "source": "https://raw.githubusercontent.com/TencentCloud/tencentcloud-sdk-python/3.1.129/LICENSE"
+    }
+  }
+}
