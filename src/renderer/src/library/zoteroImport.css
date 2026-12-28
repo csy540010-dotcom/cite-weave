@@ -1,0 +1,451 @@
+.zotero-import-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(24, 24, 32, 0.4);
+}
+
+.zotero-import-modal {
+  width: min(760px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgba(20, 20, 35, 0.22);
+}
+
+.zotero-import-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.zotero-import-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.zotero-import-head button {
+  border: none;
+  background: transparent;
+  color: #888;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.zotero-import-hint {
+  margin: 8px 0 14px;
+  color: #777;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.zotero-import-path {
+  display: flex;
+  gap: 8px;
+}
+
+.zotero-import-path input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #ddd;
+  border-radius: 5px;
+  color: #555;
+  font-size: 12px;
+}
+
+.zotero-import-path button,
+.zotero-import-actions button {
+  padding: 7px 12px;
+  border: 1px solid #ddd;
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zotero-primary {
+  border-color: #5b45a8 !important;
+  background: #5b45a8 !important;
+  color: #fff;
+}
+
+.zotero-import-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: #fdf0ef;
+  color: #b4544e;
+  font-size: 12px;
+}
+
+.zotero-import-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0 8px;
+  color: #666;
+  font-size: 12px;
+}
+
+.zotero-import-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.zotero-import-toolbar span {
+  margin-left: auto;
+  color: #5b45a8;
+}
+
+.zotero-import-list {
+  flex: 1;
+  min-height: 160px;
+  overflow: auto;
+  border: 1px solid #eee;
+  border-radius: 6px;
+}
+
+.zotero-import-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-bottom: 1px solid #f2f2f2;
+}
+
+.zotero-import-row.checked { background: #faf8ff; }
+
+.zotero-import-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.zotero-import-row-main strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zotero-import-row-main span {
+  overflow: hidden;
+  color: #888;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zotero-import-badges {
+  display: flex;
+  gap: 6px;
+}
+
+.zotero-import-badges span {
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: #f0ecf8;
+  color: #5b45a8;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.zotero-import-badges .zotero-import-imported {
+  background: #e8f4ec;
+  color: #256a44;
+}
+
+.zotero-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* 导入页入口按钮 */
+.import-zotero-button {
+  margin-left: auto;
+  padding: 7px 14px;
+  border: 1px solid #5b45a8;
+  border-radius: 5px;
+  background: #5b45a8;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.import-zotero-button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* —— 自动识别与确认弹框（点击按钮后直接显示「是否导入」） —— */
+.zotero-import-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  background: #fbfaff;
+}
+
+.zotero-import-progress strong {
+  display: block;
+  font-size: 13px;
+  color: #333;
+}
+
+.zotero-import-progress-sub {
+  display: block;
+  margin-top: 4px;
+  color: #888;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.zotero-import-spinner {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 2px solid #ddd6f3;
+  border-top-color: #5b45a8;
+  border-radius: 50%;
+  animation: cw-zotero-spin 0.8s linear infinite;
+}
+
+@keyframes cw-zotero-spin {
+  to { transform: rotate(360deg); }
+}
+
+.zotero-import-empty {
+  margin-top: 14px;
+  padding: 18px;
+  border: 1px dashed #ddd;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.zotero-import-empty strong {
+  font-size: 13px;
+  color: #444;
+}
+
+.zotero-import-empty p {
+  margin: 8px 0 0;
+  color: #777;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.zotero-import-empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.zotero-import-empty-actions button,
+.zotero-import-primary-actions button {
+  padding: 7px 12px;
+  border: 1px solid #ddd;
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zotero-import-error-path {
+  margin-bottom: 4px;
+  color: #8f6a5a;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.zotero-import-detected {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #e7e1f6;
+  border-radius: 8px;
+  background: #fbfaff;
+}
+
+.zotero-import-detected-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: #3d2e73;
+}
+
+.zotero-import-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3fae6a;
+  box-shadow: 0 0 0 3px rgba(63, 174, 106, 0.15);
+}
+
+.zotero-import-source-tag {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #efeafd;
+  color: #5b45a8;
+  font-size: 10px;
+}
+
+.zotero-import-detected-path {
+  margin-top: 7px;
+  color: #666;
+  font-size: 11px;
+  font-family: Consolas, 'SFMono-Regular', Menlo, monospace;
+  word-break: break-all;
+}
+
+.zotero-import-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: #666;
+  font-size: 11px;
+}
+
+.zotero-import-switch select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 11px;
+}
+
+.zotero-import-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 13px 16px;
+  border: 1px solid #eee;
+  border-radius: 8px;
+}
+
+.zotero-import-summary-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.zotero-import-summary-main strong {
+  font-size: 26px;
+  line-height: 1;
+  color: #5b45a8;
+}
+
+.zotero-import-summary-main span {
+  color: #555;
+  font-size: 12px;
+}
+
+.zotero-import-summary-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  color: #666;
+  font-size: 11px;
+}
+
+.zotero-import-skip {
+  color: #a15d2a;
+}
+
+.zotero-import-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 12px;
+  color: #555;
+  font-size: 12px;
+}
+
+.zotero-import-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zotero-import-link {
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  color: #5b45a8 !important;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zotero-import-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.zotero-import-already {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fff7ec;
+  color: #8a5a23;
+  font-size: 12px;
+}
+
+.zotero-import-list-wrap {
+  margin-top: 10px;
+}
+
+.zotero-import-list-wrap .zotero-import-toolbar {
+  margin-top: 0;
+}
+
+.zotero-import-list-wrap .zotero-import-list {
+  max-height: 220px;
+}
+
+.zotero-import-actions-split {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.zotero-import-secondary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.zotero-import-primary-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.zotero-import-busy {
+  margin-top: 10px;
+  color: #888;
+  font-size: 11px;
+  text-align: right;
+}

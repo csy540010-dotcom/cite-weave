@@ -1,0 +1,36 @@
+/* 官方插件专属图标：形状 + 配色区分，避免所有插件都显示成同一个拼图块/首字母。 */
+.plugin-glyph-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+}
+
+.plugin-glyph-avatar.large {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+}
+
+.plugin-glyph-avatar[data-icon='link'] {
+  background: linear-gradient(135deg, #e6f3fb, #d5e8f6);
+  color: #25648f;
+}
+
+.plugin-glyph-avatar[data-icon='launcher'] {
+  background: linear-gradient(135deg, #edf0fb, #dfe4f6);
+  color: #4b55a3;
+}
+
+.plugin-glyph-avatar[data-icon='macro'] {
+  background: linear-gradient(135deg, #fdf1e4, #f8e5cd);
+  color: #a96a21;
+}
+
+.plugin-glyph-avatar[data-icon='summary'] {
+  background: linear-gradient(135deg, #f2ecfa, #e7dcf6);
+  color: #7850a8;
+}

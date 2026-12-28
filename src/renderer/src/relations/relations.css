@@ -1,0 +1,654 @@
+/* 关联文献：Obsidian 风格文献关系网络（侧边栏独立模块） */
+
+.library-main-area > .cw-relations-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cw-relations-page {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #fbfbfd;
+  color: #2f2d3a;
+  font-size: 12px;
+}
+
+.cw-relations-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cw-relations-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid #ebe9f2;
+  background: #ffffff;
+}
+
+.cw-relations-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cw-relations-head h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #2b2937;
+  letter-spacing: 0.01em;
+}
+
+.cw-relations-head small {
+  color: #918da2;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.cw-relations-search {
+  flex: 0 0 auto;
+  width: min(280px, 36vw);
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e2dfee;
+  border-radius: 8px;
+  background: #fbfaff;
+  color: #2f2d3a;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cw-relations-search::placeholder {
+  color: #a9a5b8;
+}
+
+.cw-relations-search:focus {
+  border-color: #9d91c7;
+  box-shadow: 0 0 0 2px rgba(124, 92, 214, 0.14);
+  background: #ffffff;
+}
+
+.cw-relations-canvas-wrap {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 14px 18px 6px;
+}
+
+.cw-relation-canvas {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cw-relation-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.cw-relation-tip {
+  color: #8e89a1;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cw-relation-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.cw-relation-btn {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #e0d9f1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #5b4a91;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.cw-relation-btn:hover {
+  background: #f1ebff;
+  border-color: #c9b9f0;
+}
+
+.cw-literature-relation-graph {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid #e7e3f2;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(124, 92, 214, 0.07), transparent 66%),
+    #fbfaff;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.cw-literature-relation-graph.is-panning {
+  cursor: grabbing;
+}
+
+.cw-relation-graph-bg {
+  fill: url(#cw-relation-grid);
+}
+
+.cw-relation-edge {
+  stroke: #c4b8e4;
+  stroke-opacity: 0.58;
+  transition: stroke 0.12s ease, stroke-opacity 0.12s ease;
+}
+
+.cw-relation-edge.is-literature {
+  stroke: #c4b8e4;
+}
+
+.cw-relation-edge.is-article {
+  stroke: #efc75a;
+}
+
+.cw-relation-edge.linked,
+.cw-relation-edge.active {
+  stroke: #7c5cd6;
+  stroke-opacity: 0.95;
+}
+
+.cw-relation-edge.is-article.linked,
+.cw-relation-edge.is-article.active {
+  stroke: #e0a52a;
+}
+
+.cw-relation-edge.is-mixed.linked,
+.cw-relation-edge.is-mixed.active {
+  stroke-opacity: 0.96;
+}
+
+.cw-relation-node {
+  cursor: grab;
+  outline: none;
+  transition: opacity 0.12s ease;
+}
+
+.cw-relation-node.dragging {
+  cursor: grabbing;
+}
+
+.cw-relation-node.dimmed {
+  opacity: 0.26;
+}
+
+.cw-relation-node .cw-relation-dot {
+  fill: #a493da;
+  stroke: #ffffff;
+  stroke-width: 1.8;
+  transition: fill 0.12s ease;
+}
+
+.cw-relation-node:hover .cw-relation-dot,
+.cw-relation-node.hover .cw-relation-dot,
+.cw-relation-node.neighbor .cw-relation-dot {
+  fill: #7c5cd6;
+}
+
+.cw-relation-node.linked .cw-relation-dot {
+  fill: #8a73cf;
+}
+
+.cw-relation-node.active .cw-relation-dot {
+  fill: #5b3fa8;
+  stroke: #e3d9ff;
+  stroke-width: 2.8;
+}
+
+.cw-relation-node .cw-relation-halo {
+  fill: rgba(124, 92, 214, 0.14);
+  stroke: rgba(124, 92, 214, 0.5);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.cw-relation-node text {
+  fill: #5c5672;
+  stroke: #fbfaff;
+  stroke-width: 2.6px;
+  paint-order: stroke;
+  font-size: 11px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.cw-relation-node.hover text,
+.cw-relation-node.neighbor text {
+  fill: #4b3d7a;
+}
+
+.cw-relation-node.active text {
+  fill: #37277a;
+  font-weight: 650;
+}
+
+/* 文章节点：黄色（文献节点沿用浅紫） */
+.cw-relation-node.is-article .cw-relation-dot {
+  fill: #f2c14e;
+}
+
+.cw-relation-node.is-article:hover .cw-relation-dot,
+.cw-relation-node.is-article.hover .cw-relation-dot,
+.cw-relation-node.is-article.neighbor .cw-relation-dot {
+  fill: #e5a92c;
+}
+
+.cw-relation-node.is-article.linked .cw-relation-dot {
+  fill: #eab840;
+}
+
+.cw-relation-node.is-article.active .cw-relation-dot {
+  fill: #c98f14;
+  stroke: #fff3cf;
+  stroke-width: 2.8;
+}
+
+.cw-relation-node.is-article .cw-relation-halo {
+  fill: rgba(242, 193, 78, 0.2);
+  stroke: rgba(224, 168, 46, 0.58);
+}
+
+.cw-relation-node.is-article text {
+  fill: #6b5a2c;
+  stroke: #fffdf6;
+}
+
+.cw-relation-node.is-article.hover text,
+.cw-relation-node.is-article.neighbor text {
+  fill: #7a5a10;
+}
+
+.cw-relation-node.is-article.active text {
+  fill: #5a420a;
+  font-weight: 650;
+}
+
+.cw-relation-graph-empty {
+  display: flex;
+  flex: 1;
+  min-height: 200px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px;
+  border: 1px dashed #ddd7ee;
+  border-radius: 12px;
+  background: #fbfaff;
+  text-align: center;
+}
+
+.cw-relation-graph-empty strong {
+  color: #5b5570;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cw-relation-graph-empty span {
+  max-width: 320px;
+  color: #8e89a1;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.cw-relations-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 20px 12px;
+  color: #8a859c;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.cw-relations-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8a73cf;
+}
+
+.cw-relations-legend-dot.literature {
+  background: #a493da;
+}
+
+.cw-relations-legend-dot.article {
+  background: #f2c14e;
+}
+
+.cw-relations-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #6d6880;
+}
+
+.cw-relations-legend-hint {
+  color: #918da2;
+  line-height: 1.5;
+}
+
+.cw-relations-legend-sep {
+  color: #c9c4d8;
+}
+
+.cw-relations-detail {
+  flex: 0 0 320px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid #ebe9f2;
+  background: #ffffff;
+}
+
+.cw-relations-detail-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.cw-relations-detail-empty strong {
+  color: #55535f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cw-relations-detail-empty span {
+  max-width: 240px;
+  color: #8a869b;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.cw-relations-detail-empty .cw-relations-detail-tip {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f7f4ff;
+  color: #7565a8;
+  font-size: 11px;
+}
+
+.cw-relations-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 18px 24px;
+}
+
+.cw-relations-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cw-relations-kicker {
+  color: #7c5cd6;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.cw-relations-kicker.is-article {
+  color: #b17c0c;
+}
+
+.cw-relations-detail-head h2 {
+  margin: 2px 0 8px;
+  color: #2b2937;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.cw-relations-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cw-relations-action {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid #ddd8ea;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #5b4a91;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.cw-relations-action:hover {
+  background: #f5f1ff;
+  border-color: #c9b9f0;
+}
+
+.cw-relations-action.primary {
+  border-color: #6d4fd0;
+  background: #6d4fd0;
+  color: #ffffff;
+}
+
+.cw-relations-action.primary:hover {
+  background: #5d41bd;
+  border-color: #5d41bd;
+}
+
+.cw-relations-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid #efedf6;
+  border-bottom: 1px solid #efedf6;
+}
+
+.cw-relations-meta > div {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.cw-relations-meta dt {
+  color: #9692a6;
+  font-size: 11px;
+}
+
+.cw-relations-meta dd {
+  margin: 0;
+  color: #45425a;
+  font-size: 11.5px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.cw-relations-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cw-relations-section h3 {
+  margin: 0;
+  color: #4b4760;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cw-relations-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cw-relations-chip {
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.cw-relations-chip.keyword {
+  border: 1px solid #e3d9ff;
+  background: #f2edff;
+  color: #5b3fa8;
+}
+
+.cw-relations-chip.collection {
+  border: 1px solid #d7e8fb;
+  background: #eef6ff;
+  color: #3c6a9e;
+}
+
+.cw-relations-chip.tag {
+  border: 1px solid #f3e0ad;
+  background: #fff8e6;
+  color: #8f660a;
+}
+
+.cw-relations-muted {
+  margin: 0;
+  color: #9a96a8;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.cw-relations-related-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cw-relations-related-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #ebe8f3;
+  border-radius: 9px;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.cw-relations-related-item:hover {
+  border-color: #c9b9f0;
+  background: #faf8ff;
+}
+
+.cw-relations-related-item.is-article:hover {
+  border-color: #f0cf7a;
+  background: #fffbf0;
+}
+
+.cw-relations-related-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.cw-relations-node-badge {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.cw-relations-node-badge.is-literature {
+  border: 1px solid #e3d9ff;
+  background: #f2edff;
+  color: #5b3fa8;
+}
+
+.cw-relations-node-badge.is-article {
+  border: 1px solid #f5dfa0;
+  background: #fff5d9;
+  color: #9a6c08;
+}
+
+.cw-relations-related-item.is-article em {
+  color: #b17c0c;
+}
+
+.cw-relations-related-item strong {
+  color: #2f2d3a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.cw-relations-related-item span {
+  color: #918da2;
+  font-size: 11px;
+}
+
+.cw-relations-related-item em {
+  color: #7c5cd6;
+  font-size: 10.5px;
+  font-style: normal;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+@media (max-width: 980px) {
+  .cw-relations-detail {
+    flex-basis: 260px;
+    width: 260px;
+  }
+  .cw-relations-search {
+    width: 180px;
+  }
+}

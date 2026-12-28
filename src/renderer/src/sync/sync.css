@@ -1,0 +1,153 @@
+/* 同步页：沿用设置页极简灰白主题 */
+
+.sync-page {
+  background: #ffffff;
+  color: #2b2b2b;
+}
+
+.sync-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 30px;
+}
+
+.sync-main {
+  flex: 1;
+  min-width: 0;
+  max-width: 720px;
+}
+
+.sync-side {
+  flex: 0 0 260px;
+  align-self: flex-start;
+  border: 1px solid #ececec;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 4px 16px 14px;
+}
+
+.sync-card {
+  padding: 4px 16px;
+}
+
+.sync-card .settings-ai-row {
+  align-items: center;
+}
+
+.sync-card .settings-ai-label {
+  align-self: center;
+  padding-top: 0;
+}
+
+.sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0 0 2px;
+}
+
+.sync-btn {
+  height: 30px;
+  padding: 0 16px;
+  border: 1px solid #dcdcdc;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #3a3a3a;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sync-btn:hover:not(:disabled) {
+  background: #f4f4f4;
+  border-color: #bcbcbc;
+}
+
+.sync-btn.primary {
+  border-color: #3a3a3a;
+  background: #3a3a3a;
+  color: #ffffff;
+}
+
+.sync-btn.primary:hover:not(:disabled) {
+  background: #555555;
+}
+
+.sync-btn:disabled,
+.settings-ai-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sync-notice {
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sync-notice.ok {
+  background: #eef7f0;
+  color: #2f6a3d;
+}
+
+.sync-notice.error {
+  background: #fdf0f0;
+  color: #a14a4a;
+}
+
+.sync-side .settings-ai-card-title {
+  padding: 12px 0 8px;
+}
+
+.sync-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sync-status-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.sync-status-row span {
+  flex-shrink: 0;
+  color: #8a8a8a;
+}
+
+.sync-status-row b {
+  color: #444444;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+
+.sync-side .sync-notice {
+  margin-top: 14px;
+}
+
+.sync-hint {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f0f0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #9a9a9a;
+}
+
+@media (max-width: 860px) {
+  .sync-layout {
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .sync-side {
+    flex: none;
+  }
+}

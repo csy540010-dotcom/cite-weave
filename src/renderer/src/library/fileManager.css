@@ -1,0 +1,518 @@
+/* 文献库二级文件管理栏：参考 Zotero 的左栏，白色中性主题 */
+
+.file-manager {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 顶部工具条 */
+.fm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 10px;
+  flex-shrink: 0;
+}
+
+.fm-tool-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #6a6a72;
+  cursor: pointer;
+}
+
+.fm-tool-button:hover {
+  background: #ededed;
+  color: #333333;
+}
+
+.fm-side-toggle.is-active {
+  background: #eceaf4;
+  color: #4c3a91;
+}
+
+.fm-side-toggle.is-active:hover {
+  background: #e4e0f4;
+  color: #3f2f7a;
+}
+
+/* 标签视图下左侧的标签徽标（占位与新建分类按钮同宽，保持搜索框对齐） */
+.fm-tool-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: #f1eefb;
+  color: #5b45a8;
+}
+
+.fm-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid #ececec;
+  border-radius: 6px;
+  color: #a0a0a8;
+  background: #fafafa;
+}
+
+.fm-search:focus-within {
+  border-color: #c9c9d2;
+  background: #ffffff;
+}
+
+.fm-search input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #3a3a3a;
+  font-size: 11px;
+}
+
+.fm-search input::placeholder {
+  color: #b0b0b8;
+}
+
+/* 树 */
+.fm-tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 5px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #dedede transparent;
+}
+
+.fm-root-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 32px;
+  padding: 0 4px 0 2px;
+  border-radius: 6px;
+  background: #f0f0f0;
+  color: #333333;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.fm-root-row:hover {
+  background: #e9e9e9;
+}
+
+.fm-root-row.active {
+  background: #eceaf4;
+  color: #4c3a91;
+}
+
+.fm-root-row.active .fm-count,
+.fm-root-row.active .fm-caret-button {
+  color: #6d5fa8;
+}
+
+.fm-caret-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #8a8a90;
+  cursor: pointer;
+}
+
+.fm-caret-button:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #555555;
+}
+
+.fm-root-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fm-caret {
+  display: inline-flex;
+  color: #8a8a90;
+  transition: transform 0.15s ease;
+}
+
+.fm-caret.open {
+  transform: rotate(0deg);
+}
+
+.fm-caret:not(.open) {
+  transform: rotate(-90deg);
+}
+
+.fm-root-icon {
+  display: inline-flex;
+  color: #5a6a9a;
+}
+
+.fm-root-label {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-count {
+  flex-shrink: 0;
+  min-width: 18px;
+  text-align: right;
+  color: #9a9aa2;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.fm-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 0 14px;
+}
+
+.fm-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #4a4a52;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fm-item:hover {
+  background: #f4f4f4;
+}
+
+.fm-item.active {
+  background: #eceaf4;
+  color: #4c3a91;
+  font-weight: 600;
+}
+
+.fm-item.active .fm-count {
+  color: #6d5fa8;
+}
+
+/* 文献行拖到分类上时的落点高亮 */
+.fm-item.drop-target,
+.fm-item.drop-target:hover {
+  background: #e9e3f8;
+  color: #4c3a91;
+  outline: 1px dashed #8b7bd4;
+  outline-offset: -2px;
+}
+
+.fm-item-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fm-item-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #8a8a96;
+}
+
+.fm-item.active .fm-item-icon {
+  color: #6d5fa8;
+}
+
+.fm-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-section-title {
+  padding: 12px 8px 4px 22px;
+  color: #a0a0a8;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 1px;
+}
+
+.fm-empty {
+  padding: 6px 8px;
+  color: #a0a0a8;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* 标签视图（Zotero 风格标签选择器）：标签分类列表 + 计数 */
+.fm-tag-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 5px 0;
+}
+
+.fm-tag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 6px;
+  color: #6a6a72;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fm-tag-head-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fm-tag-head-title svg {
+  color: #5b45a8;
+}
+
+.fm-tag-head-count {
+  color: #9a9aa2;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 标签列表：随侧栏宽度自动从单列排成两列 / 三列 */
+.fm-tag-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 2px;
+  align-content: start;
+}
+
+.fm-tag-item {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.fm-tag-item .fm-item-icon {
+  color: #9a94aa;
+}
+
+.fm-tag-item:hover {
+  background: #f4f4f4;
+}
+
+.fm-tag-item.active {
+  background: #eceaf4;
+  color: #4c3a91;
+}
+
+/* 非文件夹视图（最近阅读 / 回收站）固定在分类树下方 */
+.fm-utility {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-top: 1px solid #ececec;
+}
+
+.fm-utility .fm-item {
+  padding: 0 8px;
+}
+
+.fm-collection-remove {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #a0a0a8;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fm-collection:hover .fm-collection-remove {
+  display: inline-flex;
+}
+
+.fm-collection-remove:hover {
+  background: #f3e4e4;
+  color: #b4544e;
+}
+
+.fm-rename-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #c9c9d2;
+  border-radius: 5px;
+  outline: none;
+  background: #ffffff;
+  color: #3a3a3a;
+  font-size: 12px;
+}
+
+/* 底部退出 */
+.fm-footer {
+  flex-shrink: 0;
+  padding: 10px 8px 4px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.fm-exit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  white-space: nowrap;
+  border: 1px solid #e6e6e6;
+  border-radius: 7px;
+  background: #fafafa;
+  color: #5a5a62;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fm-exit:hover {
+  border-color: #cfcfd6;
+  background: #f2f2f2;
+  color: #333333;
+}
+
+/* ---------- 窄栏（收起）适配：只显示图标，避免文字竖排 ---------- */
+.file-manager.is-collapsed .fm-toolbar {
+  justify-content: center;
+  padding: 6px 0 10px;
+}
+.file-manager.is-collapsed .fm-search,
+.file-manager.is-collapsed .fm-root-label,
+.file-manager.is-collapsed .fm-count,
+.file-manager.is-collapsed .fm-caret,
+.file-manager.is-collapsed .fm-item-label,
+.file-manager.is-collapsed .fm-section-title,
+.file-manager.is-collapsed .fm-exit span {
+  display: none;
+}
+.file-manager.is-collapsed .fm-tree {
+  padding: 0 6px 10px;
+}
+.file-manager.is-collapsed .fm-root-row,
+.file-manager.is-collapsed .fm-item {
+  justify-content: center;
+  padding: 0;
+}
+.file-manager.is-collapsed .fm-caret-button {
+  display: none;
+}
+.file-manager.is-collapsed .fm-root-main {
+  justify-content: center;
+  padding: 0;
+}
+.file-manager.is-collapsed .fm-children {
+  padding: 4px 0 0;
+}
+.file-manager.is-collapsed .fm-empty {
+  display: none;
+}
+.file-manager.is-collapsed .fm-tag-head-title span,
+.file-manager.is-collapsed .fm-tag-head-count {
+  display: none;
+}
+.file-manager.is-collapsed .fm-tag-head {
+  justify-content: center;
+  padding: 0;
+}
+.file-manager.is-collapsed .fm-tag-list {
+  display: flex;
+  flex-direction: column;
+}
+.file-manager.is-collapsed .fm-utility {
+  padding: 8px 6px;
+}
+.file-manager.is-collapsed .fm-item-main {
+  justify-content: center;
+  flex: 1;
+}
+.file-manager.is-collapsed .fm-collection-remove {
+  display: none !important;
+}
+.file-manager.is-collapsed .fm-footer {
+  padding: 10px 6px 4px;
+}
+.file-manager.is-collapsed .fm-exit {
+  gap: 0;
+  padding: 0;
+}
+
+/* 分类拖动换位 / 成为子集 */
+.fm-collection.dragging { opacity: 0.5; }
+.fm-collection.drop-target.drop-before { box-shadow: inset 0 2px 0 #5b45a8; }
+.fm-collection.drop-target.drop-after { box-shadow: inset 0 -2px 0 #5b45a8; }
+.fm-collection.drop-target.drop-child { box-shadow: inset 0 0 0 1px #5b45a8; }

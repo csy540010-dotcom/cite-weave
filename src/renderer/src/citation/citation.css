@@ -1,0 +1,1704 @@
+/* 引用工作台：与文献库一致的浅色风格，三栏布局（文献库 / 本文引用 / 文档）。 */
+
+.citation-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 16px 18px 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  color: #24242a;
+  background: #f7f7f8;
+}
+
+.citation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.citation-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.citation-header h1 {
+  flex: none;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.citation-header-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.citation-help {
+  position: relative;
+  flex: none;
+}
+
+.citation-help summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #e3e3ea;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #6b6b76;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  list-style: none;
+  outline: none;
+  user-select: none;
+}
+
+.citation-help summary::-webkit-details-marker {
+  display: none;
+}
+
+.citation-help summary:hover {
+  background: #f5f5f8;
+  color: #2b2b33;
+}
+
+.citation-help[open] summary {
+  border-color: #cfcade;
+  background: #f4f2fb;
+  color: #4a4a80;
+}
+
+.citation-help-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: 360px;
+  max-width: calc(100vw - 48px);
+  padding: 11px 13px;
+  border: 1px solid #e6e6ee;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgba(30, 30, 50, 0.14);
+  color: #565663;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.citation-help-panel p {
+  margin: 0;
+}
+
+.citation-doc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(46vw, 420px);
+  padding: 3px 10px;
+  border: 1px solid #ececf1;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #6b6b76;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.citation-doc-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c9c9d2;
+}
+
+.citation-doc-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.citation-doc-badge.is-ready {
+  border-color: #cfe3d4;
+  background: #f2f9f4;
+  color: #2f6b45;
+}
+
+.citation-doc-badge.is-ready .citation-doc-dot {
+  background: #4f9d69;
+}
+
+.citation-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid #ececf1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.citation-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 120px;
+}
+
+.citation-toolbar > .citation-field-style {
+  flex: 1 1 320px;
+  min-width: 240px;
+}
+
+.citation-field > span {
+  color: #6b6b76;
+  font-size: 11px;
+}
+
+.citation-field select,
+.citation-hotkey-input,
+.citation-search {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #e0e0e7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #24242a;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.citation-field select {
+  width: 100%;
+}
+
+/* 自绘下拉（MenuSelect）：与输入框同宽同高同圆角，弹层为应用内样式而非系统弹层 */
+.citation-field > .msel { display: flex; width: 100%; }
+.citation-field > .msel .msel-trigger {
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #e0e0e7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #24242a;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.citation-field > .msel .msel-trigger:hover:not(:disabled) { border-color: #b9aee8; background: #ffffff; color: #24242a; }
+.citation-field > .msel.is-open .msel-trigger {
+  border-color: #b9aee8;
+  background: #ffffff;
+  color: #24242a;
+  box-shadow: 0 0 0 3px rgba(148, 133, 222, 0.16);
+}
+.citation-field > .msel.is-disabled .msel-trigger { background: #f7f7fa; color: #9b9ba6; opacity: 1; }
+.citation-field > .msel .msel-value { flex: 1 1 auto; }
+.citation-field > .msel .msel-caret { width: 8px; height: 8px; color: #8a8a99; }
+
+.citation-field select:focus,
+.citation-hotkey-input:focus,
+.citation-search:focus {
+  border-color: #b9aee8;
+  box-shadow: 0 0 0 3px rgba(148, 133, 222, 0.16);
+}
+
+.citation-hotkey-input {
+  width: 100%;
+  font-size: 12px;
+}
+
+.citation-hotkey-input.is-unavailable {
+  border-color: #e6b3b3;
+  background: #fdf6f6;
+  color: #a33b3b;
+}
+
+.citation-hotkey-hint {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #a33b3b;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.citation-hotkey-hint:hover {
+  text-decoration: underline;
+}
+
+.citation-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: #3c3c46;
+  font-size: 12.5px;
+}
+
+.citation-switch input {
+  accent-color: #6c5ce7;
+}
+
+.citation-toolbar-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.citation-toolbar-actions .citation-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* 「更多设置」展开区：留在同一张工具栏卡片内，用分隔线区分 */
+.citation-more {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f0f4;
+}
+
+.citation-more .citation-field {
+  min-width: 128px;
+}
+
+.citation-more .citation-field-marker {
+  min-width: 160px;
+}
+
+.citation-more .citation-field-merge {
+  min-width: 136px;
+}
+
+.citation-more .citation-field-hotkey {
+  min-width: 136px;
+}
+
+.citation-more-export {
+  align-self: flex-end;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.citation-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.citation-btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #e0e0e7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #2b2b33;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.citation-btn:hover:not(:disabled) {
+  background: #f2f0fa;
+  border-color: #d9d3f2;
+}
+
+.citation-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.citation-btn.primary:disabled {
+  border-color: #ececf1;
+  background: #f1f1f4;
+  color: #a3a3ad;
+  opacity: 1;
+}
+
+.citation-text-btn {
+  align-self: center;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #6b6b76;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.citation-text-btn:hover:not(:disabled) {
+  background: #f4f4f7;
+  color: #2b2b33;
+}
+
+.citation-text-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.citation-btn.primary {
+  border-color: #3a3a3a;
+  background: #2b2b2b;
+  color: #ffffff;
+}
+
+.citation-btn.primary:hover:not(:disabled) {
+  background: #3f3f46;
+  border-color: #3f3f46;
+}
+
+.citation-btn.ghost {
+  border-color: transparent;
+  background: #f2f2f5;
+  color: #4a4a54;
+}
+
+.citation-notice {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.citation-notice.ok {
+  border: 1px solid #cfe3d4;
+  background: #f2f9f4;
+  color: #2f6b45;
+}
+
+.citation-notice.error {
+  border: 1px solid #f0d2d2;
+  background: #fdf4f4;
+  color: #a33b3b;
+}
+
+.citation-notice.info {
+  border: 1px solid #dcdcf0;
+  background: #f5f5fd;
+  color: #4a4a80;
+}
+
+.citation-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.1fr);
+  gap: 10px;
+  flex: 1 0 auto;
+  min-height: 400px;
+}
+
+.citation-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid #ececf1;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.citation-pane-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.citation-pane-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.citation-count {
+  color: #9a9aa4;
+  font-size: 11.5px;
+}
+
+.citation-pane-head-sub {
+  padding-top: 9px;
+  border-top: 1px solid #f0f0f4;
+}
+
+.citation-record-list,
+.citation-cluster-list,
+.citation-doc-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.citation-record {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.citation-record:hover {
+  background: #f6f6f8;
+}
+
+.citation-record input {
+  margin-top: 2px;
+  accent-color: #6c5ce7;
+}
+
+.citation-record-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.citation-record-title {
+  color: #24242a;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.citation-record-meta {
+  color: #8a8a95;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.citation-cluster {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid #ececf4;
+  border-radius: 10px;
+  background: #fbfaff;
+}
+
+.citation-cluster-index {
+  min-width: 42px;
+  padding-top: 1px;
+  color: #4a4a80;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: right;
+}
+
+.citation-cluster-index sup {
+  font-size: 11px;
+}
+
+.citation-cluster-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.citation-cluster-title {
+  color: #24242a;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.citation-cluster-meta {
+  color: #8a8a95;
+  font-size: 11.5px;
+}
+
+.citation-cluster-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.citation-cluster-actions button,
+.citation-doc-item-actions button {
+  padding: 2px 7px;
+  border: 1px solid #e4e4ec;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #4a4a54;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.citation-cluster-actions button:hover:not(:disabled),
+.citation-doc-item-actions button:hover:not(:disabled) {
+  background: #f2f0fa;
+  border-color: #d9d3f2;
+}
+
+.citation-cluster-actions button:disabled,
+.citation-doc-item-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.citation-bibliography {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 0 4px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.citation-bibliography li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed #f0f0f4;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.citation-bibliography-label {
+  flex-shrink: 0;
+  color: #4a4a80;
+  font-weight: 650;
+}
+
+.citation-bibliography-text {
+  flex: 1;
+  min-width: 0;
+  color: #3c3c46;
+  overflow-wrap: anywhere;
+}
+
+.citation-link {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid #e4e4ec;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #5a5aa0;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.citation-link:hover {
+  background: #f2f0fa;
+}
+
+.citation-warning {
+  color: #a06b2b !important;
+  font-size: 12px !important;
+}
+
+.citation-doc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.citation-doc-actions-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.citation-doc-actions .citation-btn {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 2px;
+  border-radius: 7px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.citation-doc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.citation-hint {
+  margin: 0;
+  color: #8a8a95;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.citation-doc-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 1px solid #ececf1;
+  border-radius: 9px;
+}
+
+.citation-doc-index {
+  min-width: 20px;
+  color: #4a4a80;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: right;
+}
+
+.citation-doc-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.citation-doc-text {
+  color: #24242a;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.citation-doc-meta {
+  color: #8a8a95;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.citation-doc-item-actions {
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+}
+
+.citation-empty {
+  margin: 0;
+  padding: 12px 4px;
+  color: #9a9aa4;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.citation-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 84px;
+  padding: 12px 8px;
+  text-align: center;
+  color: #a3a3ad;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.citation-placeholder-inline {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 10px 8px 4px;
+  color: #b0b0b9;
+  font-size: 11.5px;
+}
+
+/* 样式库弹窗 */
+.citation-modal-backdrop {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 24, 28, 0.34);
+}
+
+.citation-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(960px, 92vw);
+  max-height: 84vh;
+  padding: 18px;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(18, 18, 24, 0.24);
+}
+
+.citation-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.citation-modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.citation-modal-toolbar {
+  display: flex;
+  gap: 10px;
+}
+
+.citation-modal-toolbar .citation-search {
+  flex: 1;
+}
+
+.citation-modal-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  min-height: 0;
+}
+
+.citation-modal-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.citation-modal-column h3 {
+  margin: 0;
+  color: #6b6b76;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.citation-style-list {
+  flex: 1;
+  min-height: 220px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  border: 1px solid #f0f0f4;
+  border-radius: 10px;
+}
+
+.citation-style-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #f6f6f9;
+  font-size: 12.5px;
+}
+
+.citation-style-name {
+  flex: 1;
+  min-width: 0;
+  color: #24242a;
+  overflow-wrap: anywhere;
+}
+
+.citation-style-meta {
+  flex-shrink: 0;
+  color: #9a9aa4;
+  font-size: 11px;
+}
+
+.citation-style-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.citation-style-actions button {
+  padding: 2px 7px;
+  border: 1px solid #e4e4ec;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #4a4a54;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.citation-style-actions button:hover {
+  background: #f2f0fa;
+}
+
+.citation-style-actions em {
+  color: #2f6b45;
+  font-size: 11.5px;
+  font-style: normal;
+}
+
+/* ===== 文档内选文献窗口（独立置顶小窗） ===== */
+.citation-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100vh;
+  min-width: 0;
+  padding: 18px 20px 18px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #f8f7fd 0%, #f4f3fa 100%);
+  color: #24242a;
+  font-family: inherit;
+  user-select: none;
+}
+
+.citation-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.citation-picker-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.citation-picker-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #6c5ce7 0%, #8e7cf5 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(108, 92, 231, 0.28);
+}
+
+.citation-picker-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.citation-picker-title strong {
+  color: #1f1f27;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.25;
+}
+
+.citation-picker-title span {
+  color: #7b7b89;
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.citation-picker-close {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: none;
+  border-radius: 8px;
+  background: rgba(31, 31, 39, 0.05);
+  color: #77778a;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.citation-picker-close:hover {
+  background: rgba(31, 31, 39, 0.12);
+  color: #2b2b33;
+}
+
+.citation-picker-searchbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #e3e0f0;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(31, 31, 39, 0.04);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.citation-picker-searchbox:focus-within {
+  border-color: #a99bea;
+  box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.14);
+}
+
+.citation-picker-search-icon {
+  flex: none;
+  color: #9a9aa8;
+}
+
+.citation-search.citation-picker-search {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+}
+
+.citation-search.citation-picker-search:focus {
+  border: none;
+  box-shadow: none;
+}
+
+.citation-picker-search-clear {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #efedf6;
+  color: #7b7b89;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.citation-picker-search-clear:hover {
+  background: #e3def5;
+  color: #4a4a80;
+}
+
+.citation-picker-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 0 3px;
+  color: #8a8a99;
+  font-size: 11.5px;
+}
+
+.citation-picker-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ecebf3;
+  color: #8a8a99;
+  font-weight: 600;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.citation-picker-count.is-active {
+  background: #ebe6fd;
+  color: #5a49c4;
+}
+
+.citation-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #ebe9f3;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(31, 31, 39, 0.04);
+}
+
+.citation-picker-empty {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 28px 16px;
+  color: #9a9aa8;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.citation-picker-empty strong {
+  color: #55556a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.citation-picker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.citation-picker-item:hover {
+  background: #f7f6fc;
+}
+
+.citation-picker-item.is-selected {
+  border-color: #cfc5f5;
+  background: linear-gradient(180deg, #fbfaff 0%, #f3f0fd 100%);
+  box-shadow: 0 1px 4px rgba(108, 92, 231, 0.1);
+}
+
+.citation-picker-item input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 1px 0 0;
+  border: 1.5px solid #cbc9da;
+  border-radius: 5px;
+  background: #ffffff;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.citation-picker-item input[type='checkbox']:hover {
+  border-color: #8e7cf5;
+}
+
+.citation-picker-item input[type='checkbox']:checked {
+  border-color: #6c5ce7;
+  background: #6c5ce7;
+}
+
+.citation-picker-item input[type='checkbox']:checked::after {
+  content: '';
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 4.5px;
+  height: 8.5px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.citation-picker-item input[type='checkbox']:focus-visible {
+  outline: 2px solid rgba(108, 92, 231, 0.35);
+  outline-offset: 1px;
+}
+
+.citation-picker-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.citation-picker-item-title {
+  color: #24242a;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.citation-picker-item.is-selected .citation-picker-item-title {
+  color: #2b2350;
+}
+
+.citation-picker-item-meta {
+  color: #8a8a99;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.citation-picker-options {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border: 1px solid #ebe9f3;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.citation-picker-options .citation-field {
+  min-width: 0;
+  gap: 4px;
+}
+
+.citation-picker-style {
+  flex: 1;
+}
+
+.citation-picker-options .citation-field select {
+  width: 100%;
+  height: 32px;
+  border-color: #e3e0f0;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.citation-picker-options .citation-field > .msel .msel-trigger {
+  height: 32px;
+  border-color: #e3e0f0;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.citation-picker-options .citation-field-narrow {
+  flex: none;
+  width: 92px;
+  min-width: 92px;
+}
+
+.citation-picker-options .citation-field-marker {
+  flex: none;
+  width: 142px;
+  min-width: 142px;
+}
+
+.citation-picker-options .citation-switch {
+  flex: none;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid #e3e0f0;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.citation-picker-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 12px 14px 13px;
+  border: 1px solid #ebe9f3;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(31, 31, 39, 0.04);
+}
+
+.citation-picker-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #eceaf4;
+}
+
+.citation-picker-preview-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #9a9aa8;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.citation-picker-preview-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #3f356e;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.citation-picker-preview-text.is-empty {
+  color: #a4a4b2;
+  font-weight: 400;
+}
+
+.citation-picker-preview-text sup {
+  font-size: 0.82em;
+  line-height: 0;
+}
+
+.citation-picker-preview-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eeebf9;
+  color: #6a5acd;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.citation-picker-preview-tag.is-sup {
+  background: #e7f2ea;
+  color: #2f6b45;
+}
+
+.citation-picker-error {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #fdf3f3;
+  color: #a33b3b;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.citation-picker-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.citation-picker-cancel {
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid #e0dff0;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #55556a;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.citation-picker-cancel:hover {
+  background: #f5f4fb;
+  border-color: #d3d0e8;
+}
+
+.citation-picker-confirm {
+  height: 36px;
+  min-width: 138px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #6c5ce7 0%, #8a7bf4 100%);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(108, 92, 231, 0.3);
+  transition:
+    filter 0.15s ease,
+    transform 0.1s ease,
+    box-shadow 0.15s ease;
+}
+
+.citation-picker-confirm:hover:not(:disabled) {
+  filter: brightness(1.04);
+  box-shadow: 0 6px 16px rgba(108, 92, 231, 0.36);
+}
+
+.citation-picker-confirm:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.citation-picker-confirm:disabled {
+  background: #dcdaea;
+  color: #ffffff;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* ===== 引用宏助手（官方可选插件） ===== */
+
+.citation-macro-card {
+  flex-shrink: 0;
+  margin-top: 6px;
+  border: 0;
+  border-top: 1px solid #f0f0f4;
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.citation-macro-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 2px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.citation-macro-toggle:hover {
+  background: transparent;
+  color: #2b2b33;
+}
+
+.citation-macro-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c9c9d2;
+  flex-shrink: 0;
+}
+
+.citation-macro-dot.is-ok {
+  background: #4f9d69;
+}
+
+.citation-macro-dot.is-warn {
+  background: #d3a441;
+}
+
+.citation-macro-toggle-text {
+  flex: 1;
+  min-width: 0;
+  color: #3c3c46;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.citation-macro-toggle-hint {
+  color: #9a9aa4;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.citation-macro-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 2px 4px;
+  border-top: 0;
+}
+
+.citation-macro-desc {
+  margin: 8px 0 0;
+  color: #6b6b76;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.citation-macro-head-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.citation-macro-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.citation-macro-badge.is-ok {
+  background: #f2f9f4;
+  color: #2f6b45;
+}
+
+.citation-macro-badge.is-warn {
+  background: #fdf8ec;
+  color: #8a6a1f;
+}
+
+.citation-macro-error {
+  padding: 8px 10px;
+  border: 1px solid #f0d4d4;
+  border-radius: 8px;
+  background: #fdf4f4;
+  color: #a33b3b;
+  font-size: 11.5px;
+}
+
+.citation-macro-suites {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.citation-macro-suite {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid #f0f0f4;
+  border-radius: 8px;
+  background: #fbfbfc;
+}
+
+.citation-macro-suite-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.citation-macro-suite-name {
+  color: #24242a;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.citation-macro-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f0f0f4;
+  color: #8a8a95;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.citation-macro-tag.ok {
+  background: #f2f9f4;
+  color: #2f6b45;
+}
+
+.citation-macro-tag.warn {
+  background: #fdf8ec;
+  color: #8a6a1f;
+}
+
+.citation-macro-tag.is-on {
+  background: #f0f4fb;
+  color: #3c5a8a;
+}
+
+.citation-macro-files {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.citation-macro-files code {
+  color: #4a4a80;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.citation-macro-dirs {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.citation-macro-dir {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9a9aa4;
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.citation-macro-dir:hover {
+  color: #4a4a80;
+  text-decoration: underline;
+}
+
+.citation-macro-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #e8ecf6;
+  border-radius: 8px;
+  background: #f7f8fd;
+}
+
+.citation-macro-guide-block h4 {
+  margin: 0 0 5px;
+  color: #3c3c46;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.citation-macro-guide-block ol {
+  margin: 0;
+  padding-left: 18px;
+  color: #6b6b76;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.citation-macro-hint {
+  margin: 0;
+  color: #6b6b76;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.citation-macro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.citation-macro-notes {
+  margin: 0;
+  padding-left: 16px;
+  color: #9a9aa4;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.citation-macro-foot {
+  color: #b0b0ba;
+  font-size: 10.5px;
+}
+
+/* ===== 样式库：常用期刊 / 出版社一键安装 ===== */
+.citation-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 232px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid #eceaf5;
+  border-radius: 10px;
+  background: #fbfaff;
+}
+
+.citation-presets-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.citation-presets-head strong {
+  color: #2b2b40;
+  font-size: 12.5px;
+}
+
+.citation-presets-head span {
+  color: #8a8a9a;
+  font-size: 11px;
+}
+
+.citation-preset-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.citation-preset-group-name {
+  flex: none;
+  width: 128px;
+  padding-top: 5px;
+  color: #7a6fb0;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.citation-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.citation-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid #e2ddf5;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #38384a;
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.citation-preset-chip:hover:not(:disabled) {
+  border-color: #b9aee8;
+  background: #f4f1ff;
+  color: #4d3fc0;
+}
+
+.citation-preset-chip:disabled {
+  cursor: default;
+  opacity: 0.9;
+}
+
+.citation-preset-chip.is-installed {
+  border-color: #cfe6d7;
+  background: #f3faf5;
+  color: #2f6b45;
+}
+
+.citation-preset-chip em {
+  color: #7b7b8c;
+  font-size: 10.5px;
+  font-style: normal;
+}

@@ -1,5 +1,50 @@
-node_modules/ 
+﻿node_modules/
 dist/
 out/
+release/
 .env
+.env.*
+!.env.example
+.DS_Store
+.eslintcache
 *.log
+*.log*
+# 本地验收产物 / 截图 / 备份（不入公开仓库，避免泄露本地路径与测试数据）
+.acceptance/
+.eb-build.log
+*.tsbuildinfo
+
+# 安全与合规（2026-12-27 审计补充）：不得进入公开仓库的内容
+# 1) Python 字节码缓存
+__pycache__/
+*.py[cod]
+
+# 2) 随包第三方本地运行时（体量大、属上游再分发对象）：
+#    不随源码仓库存放；按 licenses/runtime-python-packages.csv 与
+#    docs/compliance/03-runtime-licenses.md 记录的版本/来源重建到本地 resources/。
+#    自有脚本 resources/pdf2zh_*.py、resources/pdf2zh-runtime/run_pdf2zh.py 仍正常纳入版本管理。
+resources/pdf2zh-runtime/python/
+resources/pdf2zh-runtime/cache/
+resources/poppler/
+resources/tesseract/
+
+# 3) 安卓版工程（Expo / React Native）本地产物
+.expo/
+.expo-shared/
+android-app/.expo/
+android-app/.expo-shared/
+android-app/dist/
+android-app/web-build/
+android-app/android/
+android-app/ios/
+# 构建出的 APK 等二进制产物（体积大且可复现，不入库）
+android-app/builds/
+
+
+# 本地临时脚本/日志（不入公开仓库）
+.tmp-*
+
+# 设计迭代截图（本地参考，公开仓库不收纳）
+design/_preview/
+# 高清参考图（仅本地留档，构建用 build/icon.ico）
+build/icon-hd-1920.png

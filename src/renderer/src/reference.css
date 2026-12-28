@@ -1,0 +1,15 @@
+/* 文献数据导入与标识符检索的独立样式，不改动既有元数据/引用指标样式 */
+
+.file-status.partial {
+  color: #d69330;
+}
+
+.file-status.partial .status-dot {
+  background: #d69330;
+  box-shadow: 0 0 0 3px #d6933018;
+}
+
+.file-meta.reference-kind {
+  color: #5b7fc4;
+  font-weight: 600;
+}

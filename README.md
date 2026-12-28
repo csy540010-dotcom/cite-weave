@@ -11,4 +11,138 @@
 - 开放插件生态
 ## 正在开发中
 ## 当前阶段：项目初始化完成。
+## 安卓版（`android-app/`）
+
+手机端是「收 · 读 · 连 · 聊」的轻量版：文献与文章库、阅读、笔记、关联、社区，以及与电脑互相接力。
+引用、写作、插件三项留在桌面端，不打包、入口也不出现。
+
+- 技术栈：React Native + Expo（SDK 58）+ TypeScript，界面用 `react-native-web` 在浏览器里就能迭代。
+- 界面规格见 `design/android-app-ui.html`（十四个界面）与 `design/android-bottom-nav.html`（底部栏组件规格）。
+- 当前已落地：一级界面底部栏（5 Tab / 四态 / 角标 / 按压反馈）、五个一级页壳、文献信息与阅读器两个栈式页。
+- PDF 在手机上按「页面 / 重排 / 对照」三种排版态呈现；重排由电脑端执行，手机派单并接收结果。
+- **已可出真机包**：`android-app/builds/CiteWeave-1.0.0-arm64-v8a-release.apk`（arm64-v8a，内嵌 JS bundle，装上即用不连 Metro）。本机构建环境与 Windows 上出包踩过的两个坑见 `android-app/README.md`。
+- 详见 `android-app/README.md`。
+
 ## 当前的开发方向：PDF阅读功能
+## 引用工作台（与 Word / WPS 双向联用）
+
+侧边栏「学术写作 → 引用」提供完整的引用写作能力：
+
+- **样式来自 Zotero**：引用格式直接使用 Zotero 官方样式包（citation-style-language/styles），
+  可在「样式库」中搜索 10000+ 官方样式并安装，也可导入本地 `.csl`；
+  渲染引擎使用与 Zotero 相同的 citeproc-js，排版结果与 Zotero 一致。
+- **与 Word / WPS 双向联用**：
+  - CiteWeave → 文档：把文献库中的文献插入为引用域（数字制样式自动使用上标编号），
+    一键写入参考文献表；
+  - 文档 → CiteWeave：读回文档中已有的引用，可反向加入本文引用或导入文献库；
+  - 刷新：切换样式后一键重算文档内全部引用与参考文献表，编号自动重排。
+- **交叉引用**：参考文献条目带书签，交叉引用以 Word 原生 REF 域写入，
+  参考文献重排后编号自动同步（支持 Word 的「交叉引用」对话框）。
+- **在文档里当场选文献**（对齐 EndNote CWYW 的交互模型）：
+  - Word / WPS 内按全局快捷键（默认 `Ctrl+Alt+Shift+C`，可在「引用」页自定义），
+    立即弹出 CiteWeave 置顶小窗，搜索文献库 → 勾选 → 预览引文 → 「插入到文档」，
+    引用直接落在 Word 光标处，数字制样式自动上标编号；
+  - Word / WPS **零安装**：不装 COM 加载项、不写注册表，因此不会像 EndNote 插件那样
+    因 Office 更新或 32/64 位不匹配而失效；
+  - 快捷键被其它软件占用时，「引用」页会明确提示，不会静默失效。
+- **文档内宏（可选）**：在「引用 → 导出 Word 插件」中导出 `CiteWeave.bas`，
+  在 Word / WPS 中按 Alt+F11 导入后，可在文档里直接运行
+  `CiteWeave_PickCitation`（文档内选文献）、`CiteWeave_InsertCitation` /
+  `CiteWeave_Refresh` / `CiteWeave_InsertCrossReference` 等宏。
+  宏通过本机回环地址上的连接器与应用通信（需 CiteWeave 在运行）。
+
+### 官方可选插件：引用宏助手
+
+很多用户不知道宏要怎么装。「引用宏助手」把这些步骤变成可自动判断的事：
+
+- 在「社区」板块下载插件包（`.cwplugin`），到「插件」页安装并启用；
+- 启用后，「引用」页的「文档」栏底部出现可折叠的检测卡片：
+  - 显示 Microsoft Word 与 WPS Office 各自是否安装、是否正在运行、
+    以及模板目录里**是否已经装有 CiteWeave 宏**；
+  - 打开 / 关闭办公软件后自动刷新（主进程轮询并推送，无需手动点）；
+  - 没装宏时给出分软件的图文安装步骤，并可一键「导出宏模块」、
+    「打开模板目录」。
+- **只读探测**：不写注册表、不导入 VBA 模块、不修改用户的模板与 Office 配置；
+  判定依据是扫描模板里的 VBA 工程（`.dotm` / `.docm` 解包 `word/vbaProject.bin`），
+  因此**不依赖「信任对 VBA 工程对象模型的访问」**，Word 与 WPS 通用。
+- 宏只是可选增强：没装宏也能用全局快捷键在文档里选文献；
+  插件未安装、已禁用或已卸载时完全不影响其它功能。
+
+> 仅支持 Windows 桌面版 Word 与 WPS；文档联用通过 Windows COM 自动化实现，
+> 不会上传文档内容，全部在本地完成。
+> 应用只附着到**已经打开**的 Word / WPS 实例，不会擅自启动办公软件或新建空白文档。
+
+## 开源许可证
+
+本项目采用 [GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)](./LICENSE) 开源。
+
+- 你可以自由使用、修改和分发本软件，也可用于商业目的；
+- 分发安装包或通过网络向他人提供本软件（含修改版本）时，需按 AGPL 履行对应源码提供义务、
+  保留版权与许可证声明，并附带第三方许可证/致谢说明；
+- 对外发布的每个版本应提供与二进制对应的完整源码（含构建与打包脚本）；源码仓库：
+  <https://github.com/csy540010-dotcom/cite-weave>
+- 第三方开源组件及其许可证见 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)，
+  开源致谢与赞助原则见 [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md)，
+  发布前合规审计与待办见 [COMPLIANCE_AUDIT.md](./COMPLIANCE_AUDIT.md)。
+
+> 本项目与 Zotero、EndNote、Microsoft、WPS 等官方均无隶属或背书关系；相关名称仅用于说明格式兼容
+> 与来源致谢。Zotero 是 Corporation for Digital Scholarship 的商标。
+
+## 第三方组件与上游致谢（摘要）
+
+- 中文文献数据源适配逻辑移植/参考自 [Jasminum](https://github.com/l0o0/jasminum)（AGPL-3.0-or-later）；
+- 参考文献分栏与条目识别思路参考并改写自 [zotero-reference](https://github.com/MuiseDestiny/zotero-reference)（AGPL-3.0）、
+  [zotero-reference-linker](https://github.com/ottersem/zotero-reference-linker)（MIT）与
+  [reference-guard](https://github.com/liangliu-nlp/reference-guard)（MIT）；
+- 期刊指标字段映射参考自 [zotero-style](https://github.com/MuiseDestiny/zotero-style)（AGPL-3.0）与
+  [easyscholar-mcp](https://github.com/tanskeran/easyscholar-mcp)（MIT）；
+- 随包运行时包括 pdf2zh-next / BabelDOC / PyMuPDF（AGPL-3.0，本项目按 AGPL 使用）、Poppler（GPL）、
+  Tesseract（Apache-2.0）、Python 3.12（PSF-2.0）等，完整清单与许可证见
+  [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)。
+
+完整的开源项目名单、作者与支持上游的入口见 [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md)。
+
+## 赞助与独立性
+
+Cite Weave 坚持**免费开源、透明致谢、自愿赞助、尊重上游作者**：
+
+- 赞助完全自愿，不解锁任何功能，不设付费墙、会员专属或使用次数限制；
+- 不出售其他作者的插件，不以赞助金额区分功能或服务质量，不强制弹窗；
+- 赞助资金仅用于本项目的持续开发、功能维护、兼容性适配与社区建设；
+- 我们鼓励用户直接支持为本项目提供帮助的原始开源项目及其作者；
+- 接受赞助不影响任何人依据 AGPL-3.0-or-later 享有的全部权利。
+
+赞助页文案与开源致谢页文案见 [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md)。
+
+**赞赏入口（完全自愿，不提供任何回报）**
+
+- 国内：[爱发电](https://ifdian.net/a/citeweave)
+- 海外：[GitHub Sponsors](https://github.com/sponsors/csy540010-dotcom)
+
+应用内也可在「设置 → 关于 → 支持作者」找到同样两个入口。赞赏不是购买，不构成任何服务合同；
+它不会改变软件功能、界面或授权（本软件始终以 AGPL-3.0-or-later 发布）。
+
+> 主仓库：<https://github.com/csy540010-dotcom/cite-weave>（也用于反馈问题与查看更新）
+
+## 构建与源码获取
+
+环境：Windows 10/11 x64、Node.js 22.x、npm 10.x。应用运行所需的本地运行时已整理在 `resources/`
+（来源与版本见 [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) 第 7 节）。
+
+```bash
+npm ci                # 安装依赖
+npm run typecheck     # 类型检查
+npm run build         # 类型检查 + electron-vite 构建到 out/
+npm run build:win     # electron-builder 生成 Windows 安装包（输出到 dist/）
+```
+
+> 说明：随包 `resources/pdf2zh-runtime/` 的 Python 依赖与本地运行时需要按其上游版本重新组装；
+> 当前仓库尚未收纳手工打包脚本，完整可复现构建步骤与脚本整理见合规审计报告待办 R10。
+
+## 许可证合规与发布说明
+
+- 发布安装包前请先核对 [COMPLIANCE_AUDIT.md](./COMPLIANCE_AUDIT.md) 的发布前清单，尤其是：
+  同步公开对应版本完整源码、补齐随包运行时的许可证文本与 GPL/AGPL 源码获取方式、
+  移除接口硬编码密钥、确认 citeproc 等组件的许可证兼容性。
+- 本项目代码与文档中涉及的第三方名称、服务条款和接口使用风险见
+  [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) 第 8、9 节。

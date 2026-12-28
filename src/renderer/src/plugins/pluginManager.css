@@ -1,0 +1,530 @@
+/* 插件管理：与设置页一致的左右双栏（左侧插件导航 + 右侧详情面板），无浮层。
+   基础布局复用 settings.css 的 .settings-page/.settings-header/.settings-layout/
+   .settings-nav/.settings-panel，这里只补充插件页特有的样式。 */
+
+.cw-plugins button,
+.cw-plugins input,
+.cw-plugins select {
+  font-size: 12px;
+}
+
+.cw-plugins button {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #dedee4;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #44444b;
+  box-shadow: 0 1px 1px rgba(30, 30, 40, 0.03);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cw-plugins button:hover:not(:disabled) { background: #f5f5f8; border-color: #d0d0d8; }
+.cw-plugins button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+
+.cw-plugins button.cw-plugins-primary {
+  border-color: #3a3a42;
+  background: #3a3a42;
+  color: #ffffff;
+}
+.cw-plugins button.cw-plugins-primary:hover:not(:disabled) { background: #4b4b55; border-color: #4b4b55; }
+
+.cw-plugins button.cw-plugins-danger { color: #a44a4a; border-color: #ead7d7; }
+.cw-plugins button.cw-plugins-danger:hover:not(:disabled) { background: #fdf4f4; border-color: #dfc0c0; }
+
+/* ---------- 页头 ---------- */
+
+.cw-plugins-header {
+  justify-content: space-between;
+}
+
+.cw-plugins-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cw-plugins-github-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #5a6473;
+}
+
+.cw-plugins-github-status button {
+  padding: 2px 8px;
+  border: 1px solid #d8dce4;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #3f4652;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* ---------- 提示条 ---------- */
+
+.cw-plugins-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: -8px 0 16px;
+  padding: 9px 13px;
+  border: 1px solid #dfe7ee;
+  border-radius: 8px;
+  background: #f5f8fb;
+  color: #46617c;
+  font-size: 12px;
+}
+.cw-plugins-notice.error { border-color: #eed9d9; background: #fdf5f5; color: #a04444; }
+.cw-plugins-notice button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+}
+
+/* ---------- 左右双栏 ---------- */
+
+/* 右侧面板比设置页更宽：左侧导航收窄到 210px */
+.cw-plugins-layout { gap: 34px; }
+
+.cw-plugins-nav {
+  flex: 0 0 210px !important;
+  min-width: 0;
+  align-self: stretch;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.cw-plugins-nav-search {
+  margin-bottom: 4px;
+}
+
+.cw-plugins-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #e2e2e7;
+  border-radius: 7px;
+  background: #ffffff;
+  outline: none;
+}
+.cw-plugins-search:focus { border-color: #9a9aa5; }
+.cw-plugins-search::placeholder { color: #b0b0b6; }
+
+.cw-plugins-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cw-plugins-row.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  box-shadow: none;
+  height: auto;
+}
+.cw-plugins-row.settings-nav-item:hover:not(:disabled) { background: #f4f4f4; }
+.cw-plugins-row.settings-nav-item.active { background: #f0f0f0; box-shadow: none; }
+
+.cw-plugins-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #eceef3, #dfe2ea);
+  color: #5c6170;
+  font-size: 13px;
+  font-weight: 700;
+}
+.cw-plugins-avatar.large {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  font-size: 17px;
+}
+
+.cw-plugins-nav-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.cw-plugins-nav-item-text strong {
+  color: #33333b;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cw-plugins-nav-item-text small {
+  color: #96969e;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-plugins-nav-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+.cw-plugins-nav-dot.on { background: #4c9a5b; }
+.cw-plugins-nav-dot.off { background: #c2c2c8; }
+
+.cw-plugins-nav-empty {
+  padding: 10px 10px 12px;
+  color: #9a9aa2;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+/* 分组：内置能力 / 已安装插件 */
+.cw-plugins-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cw-plugins-group + .cw-plugins-group {
+  margin-top: 12px;
+}
+.cw-plugins-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px 4px;
+  color: #a0a0a8;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.cw-plugins-group-count {
+  color: #b8b8c0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-plugins-nav-install {
+  margin-top: 8px;
+  width: 100%;
+  border-style: dashed !important;
+  color: #55555d !important;
+}
+
+.cw-plugins-nav-upload {
+  width: 100%;
+  flex: none;
+}
+
+.cw-plugins-panel {
+  padding-right: 6px;
+}
+
+/* ---------- 详情卡片（右侧内容） ---------- */
+
+.cw-plugins-detail-card {
+  width: 100%;
+}
+
+.cw-plugins-detail-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cw-plugins-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cw-plugins-detail-title h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+}
+.cw-plugins-detail-title p {
+  margin: 4px 0 0;
+  color: #92929a;
+  font-size: 11px;
+}
+
+.cw-plugins-error,
+.cw-plugins-update {
+  margin-top: 14px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.cw-plugins-error { background: #fdf5f5; color: #a04444; }
+.cw-plugins-update { background: #fff8ee; color: #965c27; }
+
+.cw-plugins-description {
+  margin: 16px 0 4px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: #5a5a63;
+}
+
+.cw-plugins-section-block { margin-top: 18px; }
+.cw-plugins-section-block h3,
+.cw-plugins-templates h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3a3a42;
+}
+
+.cw-plugins-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.cw-plugins-setting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+}
+.cw-plugins-setting-label { color: #4c4c55; font-weight: 500; }
+.cw-plugins-setting small { color: #96969e; font-size: 11px; line-height: 1.5; }
+
+.cw-plugins-setting input[type='text'],
+.cw-plugins-setting input[type='number'],
+.cw-plugins-setting select {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid #e2e2e7;
+  border-radius: 7px;
+  background: #ffffff;
+  outline: none;
+}
+.cw-plugins-setting input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 7px 0;
+  accent-color: #6a6a75;
+}
+
+.cw-plugins-templates { margin-top: 20px; }
+.cw-plugins-template-card {
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e7e7ee;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.cw-plugins-template-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.cw-plugins-template-head button { height: 24px; padding: 0 9px; font-size: 11px; }
+.cw-plugins-template-card pre {
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: #f6f6f9;
+  color: #5a5a63;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cw-plugins-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid #ececec;
+  font-size: 11.5px;
+  color: #8a8a93;
+}
+.cw-plugins-spacer { flex: 1; }
+.cw-plugins-footer-actions { display: flex; gap: 8px; }
+
+/* ---------- 空状态 ---------- */
+
+.cw-plugins-panel > .cw-plugins-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 260px;
+  text-align: center;
+}
+.cw-plugins-empty-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: #f0f1f5;
+  color: #83889a;
+  font-size: 20px;
+  font-weight: 700;
+}
+.cw-plugins-empty strong { font-size: 14px; font-weight: 600; }
+.cw-plugins-empty span { font-size: 12px; color: #92929a; }
+.cw-plugins-empty button { margin-top: 8px; }
+
+/* ---------- 清单格式说明 ---------- */
+
+.cw-plugins-manifest-help {
+  width: 100%;
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid #e8e8ed;
+  border-radius: 10px;
+  background: #fafafd;
+}
+.cw-plugins-help-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cw-plugins-help-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.cw-plugins-help-head p { margin: 5px 0 0; color: #92929a; font-size: 11.5px; }
+.cw-plugins-help-actions { display: flex; gap: 8px; }
+.cw-plugins-manifest-help pre {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #2d2e34;
+  color: #e8e8ee;
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cw-plugins-help-foot { margin: 10px 0 0; color: #92929a; font-size: 11px; line-height: 1.6; }
+
+/* ---------- 内置能力（右侧详情里的开关） ---------- */
+
+.cw-builtin-detail .cw-plugins-description {
+  margin-top: 14px;
+}
+
+.cw-builtin-toggle {
+  flex: 0 0 auto;
+  height: 30px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  border: 1px solid #dedee4 !important;
+  background: #f5f5f8 !important;
+  color: #77757f !important;
+  font-size: 11.5px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.cw-builtin-toggle.on {
+  border-color: #3a3a42 !important;
+  background: #3a3a42 !important;
+  color: #ffffff !important;
+}
+
+.cw-builtin-toggle.on:hover:not(:disabled) {
+  background: #4b4b55 !important;
+  border-color: #4b4b55 !important;
+}
+.cw-builtin-toggle:not(.on):hover:not(:disabled) {
+  background: #ececf1 !important;
+  border-color: #d0d0d8 !important;
+}
+
+@media (max-width: 900px) {
+  .cw-plugins-nav { flex-basis: 170px !important; }
+}
+
+@media (max-width: 760px) {
+  .cw-plugins-nav { flex: none !important; width: 100%; overflow: visible; }
+}
+
+/* ---------- Zotero 插件导入提示 ---------- */
+.cw-plugins-zotero-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid #e7dfef;
+  border-radius: 8px;
+  background: #faf7fc;
+  color: #5d4a70;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.cw-plugins-zotero-note strong { font-weight: 600; color: #49345d; }
+
+.cw-plugins-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.cw-plugins-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f4f7fb;
+  color: #52657d;
+  font-size: 10.5px;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.cw-plugins-zotero-apis { margin-top: 10px; }
+
+/* 插件 AI 设置与 CiteWeave 自身 AI 设置明确分开 */
+.cw-plugins-ai-separate {
+  margin-bottom: 8px;
+}
+.cw-github-preview {
+  width: min(600px, 85vw);
+  border: 1px solid #8886;
+  border-radius: 12px;
+  padding: 22px;
+  font-size: 14px;
+}
+.cw-github-preview::backdrop { background: #0005; }
+.cw-github-preview textarea { box-sizing: border-box; width: 100%; height: 36vh; resize: vertical; }

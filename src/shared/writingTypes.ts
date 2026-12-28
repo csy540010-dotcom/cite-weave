@@ -1,0 +1,54 @@
+/** 写作导出：渲染层把论文结构化为区块树，主进程负责选择保存位置并生成 Word / PDF / Markdown / HTML。 */
+
+export type WritingExportFormat = 'docx' | 'pdf' | 'html' | 'markdown'
+
+export type WritingAlign = 'left' | 'center' | 'right' | 'justify'
+
+export type WritingRun = {
+  text: string
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  strike?: boolean
+  code?: boolean
+  sup?: boolean
+  sub?: boolean
+  highlight?: boolean
+  link?: string
+}
+
+export type WritingBlock =
+  | { type: 'heading'; level: 1 | 2 | 3 | 4; runs: WritingRun[]; align?: WritingAlign }
+  | { type: 'paragraph'; runs: WritingRun[]; align?: WritingAlign }
+  | { type: 'quote'; runs: WritingRun[] }
+  | { type: 'code'; text: string }
+  | { type: 'list'; ordered: boolean; items: WritingRun[][] }
+  | { type: 'table'; rows: WritingRun[][][]; header: boolean }
+  | { type: 'image'; src: string; alt?: string; width?: number; height?: number }
+  | { type: 'hr' }
+
+export type WritingExportPaper = {
+  title: string
+  authors: string
+  affiliation: string
+  abstract: string
+  keywords: string[]
+  blocks: WritingBlock[]
+  /** 已格式化的参考文献条目（与正文 [n] 角标一一对应）。 */
+  references: string[]
+}
+
+export type WritingExportRequest = {
+  format: WritingExportFormat
+  /** 建议保存文件名（主进程会做安全化处理并补全扩展名）。 */
+  fileName: string
+  paper: WritingExportPaper
+  /** html / pdf 用的完整 HTML 文档；markdown 用的 Markdown 文本。 */
+  text?: string
+}
+
+export type WritingExportResult = {
+  canceled?: boolean
+  path?: string
+  error?: string
+}

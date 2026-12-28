@@ -1,0 +1,877 @@
+/* 右栏通用浏览器 / 下载列表 / 竖排工具栏 */
+
+.cw-browser-panel,
+.cw-download-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  background: #ffffff;
+}
+
+.cw-browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-bottom: 1px solid #ececf0;
+  background: #fafafc;
+}
+
+.cw-browser-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid #dedee5;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #4a4a52;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.cw-browser-tool:hover:not(:disabled) {
+  background: #f0eef7;
+  border-color: #c9bee7;
+}
+
+.cw-browser-tool.active {
+  background: #eceaf4;
+  border-color: #c9bee7;
+  color: #5a4f8a;
+}
+
+.cw-browser-tool svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 浏览器面板内部工具组：收藏/历史/推荐菜单、插件、下载 */
+.cw-browser-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cw-browser-tool:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cw-browser-status-text.notice-info {
+  color: #4c6a4f;
+}
+
+.cw-browser-status-text.notice-error {
+  color: #a04444;
+}
+
+.cw-browser-address-form {
+  display: flex;
+  flex: 1 1 220px;
+  min-width: 160px;
+  gap: 6px;
+}
+
+.cw-browser-address {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #dedee5;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2c2c33;
+  font-size: 12px;
+  outline: none;
+}
+
+.cw-browser-address:focus {
+  border-color: #9b86d4;
+  box-shadow: 0 0 0 2px rgba(155, 134, 212, 0.14);
+}
+
+.cw-browser-go {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #5a4f8a;
+  color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cw-browser-go:hover {
+  background: #4a4075;
+}
+
+.cw-browser-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #ffffff;
+}
+
+.cw-browser-error {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 16px;
+  padding: 10px 12px;
+  border: 1px solid #f0c9c9;
+  border-radius: 6px;
+  background: #fff4f4;
+  color: #a33;
+  font-size: 12px;
+  z-index: 2;
+}
+
+/* 加载失败说明卡片：盖住空白区域，给出原因、解决办法与重试入口 */
+.cw-browser-error-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px 14px;
+  overflow: auto;
+  background: linear-gradient(180deg, #f7f7fb 0%, #eef0f7 100%);
+}
+
+.cw-browser-error-card {
+  width: 100%;
+  max-width: 470px;
+  box-sizing: border-box;
+  padding: 20px 18px 16px;
+  border: 1px solid #e3e5ef;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 6px 24px rgba(40, 36, 70, 0.08);
+  color: #2d2a45;
+}
+
+.cw-browser-error-icon {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 10px;
+  border: 1px solid #f3c9c4;
+  border-radius: 50%;
+  background: #fff1f0;
+  color: #c94a3b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.cw-browser-error-title {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.cw-browser-error-url {
+  margin-bottom: 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #f6f6fa;
+  color: #7a7a8c;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.cw-browser-error-cause {
+  margin: 0 0 12px;
+  color: #4a4860;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.cw-browser-error-solutions {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #e8eaf3;
+  border-radius: 8px;
+  background: #f7f8fc;
+}
+
+.cw-browser-error-subtitle {
+  margin-bottom: 4px;
+  color: #3d3a58;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cw-browser-error-solutions ol {
+  margin: 0;
+  padding-left: 18px;
+  color: #4a4860;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.cw-browser-error-solutions li + li {
+  margin-top: 4px;
+}
+
+.cw-browser-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cw-browser-error-actions button {
+  padding: 6px 12px;
+  border: 1px solid #d8d9e6;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #3d3a58;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cw-browser-error-actions button:hover:not(:disabled) {
+  background: #f5f4fb;
+}
+
+.cw-browser-error-actions button.primary {
+  border-color: #5a4f8a;
+  background: #5a4f8a;
+  color: #ffffff;
+}
+
+.cw-browser-error-actions button.primary:hover {
+  background: #4a4075;
+}
+
+.cw-browser-error-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cw-browser-error-technical {
+  color: #9392a6;
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.cw-browser-status-text.error {
+  color: #c94a3b;
+}
+
+.cw-browser-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid #ececf0;
+  color: #8a8a93;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cw-browser-status span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 下载 */
+.cw-download-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid #ececf0;
+}
+
+.cw-download-head strong {
+  display: block;
+  font-size: 15px;
+  color: #2c2c33;
+}
+
+.cw-download-head span {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #8a8a93;
+}
+
+.cw-download-head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.cw-download-head-actions button,
+.cw-download-actions button {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #dedee5;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #55555e;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cw-download-head-actions button:hover,
+.cw-download-actions button:hover {
+  background: #f2f0f8;
+}
+
+.cw-download-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+
+.cw-download-empty {
+  padding: 32px 16px;
+  color: #9a9aa2;
+  font-size: 12px;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.cw-download-item {
+  padding: 12px 10px;
+  border-bottom: 1px solid #f0f0f3;
+}
+
+.cw-download-name {
+  overflow: hidden;
+  color: #31313a;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-download-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  color: #8a8a93;
+  font-size: 11px;
+}
+
+.cw-download-state-completed { color: #3f8b5a; }
+.cw-download-state-progressing { color: #5a4f8a; }
+.cw-download-state-cancelled,
+.cw-download-state-interrupted { color: #b4652e; }
+
+.cw-download-bar {
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: #eceaf2;
+  overflow: hidden;
+}
+
+.cw-download-bar div {
+  height: 100%;
+  background: #7a68b5;
+}
+
+.cw-download-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+/* 竖排工具栏与弹出菜单 */
+.cw-tool-rail {
+  position: relative;
+  z-index: 12;
+}
+
+.cw-rail-menu-anchor {
+  position: relative;
+}
+
+.cw-rail-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  width: 258px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #e6e6ec;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 8px 28px rgba(35, 30, 55, 0.14);
+  z-index: 60;
+}
+
+/* 浮在浏览器侧栏左侧内容区的弹出卡片，避开原生 WebContentsView 的遮挡 */
+.cw-rail-menu.cw-rail-menu-floating {
+  position: fixed;
+  top: auto;
+  right: auto;
+  z-index: 220;
+}
+
+.cw-rail-menu-title {
+  padding: 4px 6px 8px;
+  color: #34343c;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.cw-rail-menu-section {
+  padding: 8px 0;
+  border-top: 1px solid #f0f0f3;
+}
+
+.cw-rail-menu-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 5px;
+}
+
+.cw-rail-menu-section-head strong {
+  color: #55555e;
+  font-size: 11px;
+}
+
+.cw-rail-menu-section-head button {
+  border: 0;
+  background: transparent;
+  color: #8a8a93;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+/* 推荐网页：标题 + 筛选按钮 + 分类 chips + 独立滚动列表 */
+.cw-rail-recommend-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cw-rail-filter-current {
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #efeaf8;
+  color: #5a4f8a;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.cw-rail-recommend-head .cw-rail-filter-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #8a8a93;
+  cursor: pointer;
+}
+
+.cw-rail-recommend-head .cw-rail-filter-btn:hover {
+  background: #f3f1f8;
+  color: #5a4f8a;
+}
+
+.cw-rail-recommend-head .cw-rail-filter-btn.open {
+  border-color: #d5cdea;
+  background: #eceaf4;
+  color: #5a4f8a;
+}
+
+.cw-rail-recommend-head .cw-rail-filter-btn.filtered {
+  color: #5a4f8a;
+}
+
+.cw-rail-recommend-head .cw-rail-filter-btn.filtered::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #7a68b5;
+}
+
+.cw-rail-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 6px 6px;
+}
+
+.cw-rail-filter-chip {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid #e4e2ec;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #6a6a73;
+  font-size: 10px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.cw-rail-filter-chip:hover {
+  background: #f6f4fa;
+}
+
+.cw-rail-filter-chip.active {
+  border-color: #c9bee7;
+  background: #eceaf4;
+  color: #55498a;
+  font-weight: 600;
+}
+
+.cw-rail-scroll-list {
+  max-height: 204px;
+  overflow-y: auto;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #d9d5e6 transparent;
+}
+
+.cw-rail-scroll-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.cw-rail-scroll-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #d9d5e6;
+}
+
+.cw-rail-scroll-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cw-rail-menu-open .cw-rail-entry-tag {
+  flex: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f4f2f9;
+  color: #7c77a0;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.cw-rail-menu-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cw-rail-menu-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #3f3f47;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cw-rail-menu-open:hover {
+  background: #f4f2f9;
+}
+
+.cw-rail-menu-open span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-rail-menu-open small {
+  flex: none;
+  color: #a0a0a8;
+  font-size: 9px;
+}
+
+.cw-rail-menu-remove {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #aaaab2;
+  cursor: pointer;
+}
+
+.cw-rail-menu-remove:hover {
+  background: #f3f3f6;
+  color: #6b6b73;
+}
+
+.cw-rail-menu-empty {
+  padding: 5px 6px;
+  color: #aaaab2;
+  font-size: 11px;
+}
+
+/* 阅读器内的侧栏：与 PDF 阅读区同层，拖动时中间区域同步伸缩（与一级界面一致） */
+.cw-reader-tool-sidebar {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  min-height: 0;
+  background: #ffffff;
+  border-left: 1px solid #ececec;
+}
+
+.cw-reader-tool-sidebar .detail-resizer {
+  flex: 0 0 5px;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+}
+
+.cw-reader-tool-sidebar .detail-resizer:hover {
+  background: #e9e4f2;
+}
+
+.cw-reader-detail-slot {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.cw-reader-tool-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+}
+
+/* 阅读器内文献信息面板：作为纯容器，与外部详情组件共用同一套布局 */
+.cw-reader-info-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+}
+
+/* 内置浏览器「插件」浮层：文献抓取 / 文章抓取 */
+.cw-browser-plugin-menu {
+  padding: 10px 9px 9px;
+}
+
+.cw-browser-plugin-menu .cw-rail-menu-title {
+  padding: 2px 4px 6px;
+}
+
+.cw-browser-plugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 9px 10px;
+  border: 1px solid #eceaf3;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.cw-browser-plugin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cw-browser-plugin-head strong {
+  font-size: 12px;
+  font-weight: 650;
+  color: #34343c;
+}
+
+.cw-browser-plugin-toggle {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #dedbe8;
+  border-radius: 999px;
+  background: #f6f5f9;
+  color: #7b788a;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.cw-browser-plugin-toggle.on {
+  border-color: #b9a8e0;
+  background: #f1ecfd;
+  color: #5b448f;
+}
+
+.cw-browser-plugin-toggle:hover {
+  border-color: #b9a8e0;
+}
+
+.cw-browser-plugin-desc {
+  margin: 0;
+  color: #7a778a;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.cw-browser-plugin-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #5b586b;
+  font-size: 10.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cw-browser-plugin-setting input[type='checkbox'] {
+  flex: none;
+  margin: 0;
+}
+
+.cw-browser-plugin-setting input[type='number'] {
+  flex: none;
+  width: 54px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid #dfdce9;
+  border-radius: 6px;
+  font-size: 11px;
+  color: #34343c;
+  outline: none;
+}
+
+.cw-browser-plugin-setting input[type='number']:focus {
+  border-color: #9d91c7;
+}
+
+.cw-browser-plugin-capture {
+  height: 29px;
+  margin-top: 2px;
+  border: 1px solid #4a3f78;
+  border-radius: 7px;
+  background: #4a3f78;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cw-browser-plugin-capture:hover:not(:disabled) {
+  background: #5a4d8d;
+}
+
+.cw-browser-plugin-capture:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cw-browser-plugin-hint {
+  color: #9a6a2f;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.cw-browser-plugin-foot {
+  margin-top: 9px;
+  padding: 7px 4px 0;
+  border-top: 1px solid #f0eef5;
+  color: #9a97a8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* 内置浏览器多标签页 */
+.cw-browser-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  overflow-x: auto;
+  border-bottom: 1px solid #e8e8e8;
+  background: #fafafa;
+  scrollbar-width: thin;
+}
+
+.cw-browser-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 180px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.cw-browser-tab.active {
+  border-color: #ded7f0;
+  background: #fff;
+}
+
+.cw-browser-tab-select {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px 0 8px;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: #555;
+  font-size: 11px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cw-browser-tab.active .cw-browser-tab-select { color: #5b45a8; }
+
+.cw-browser-tab-close {
+  flex: none;
+  width: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #999;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.cw-browser-tab-close:hover { color: #d33; }

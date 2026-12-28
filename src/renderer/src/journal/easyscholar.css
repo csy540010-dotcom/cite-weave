@@ -1,0 +1,220 @@
+/* easyScholar 设置区与期刊指标状态提示：独立类名，避免与既有样式冲突 */
+
+.es-settings {
+  margin: 8px 0 12px;
+  padding: 12px 13px;
+  border: 1px solid #e8e4f0;
+  border-radius: 12px;
+  background: #fbfaff;
+}
+
+.es-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.es-settings-head strong {
+  margin-right: auto;
+  color: #2f2e36;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.es-settings-desc {
+  margin: 0 0 10px;
+  color: #7c7988;
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.es-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 5px;
+}
+
+.es-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 650;
+}
+
+.es-badge.on { background: #e8f6ee; color: #1e7a52; }
+.es-badge.off { background: #f1eff4; color: #8a8795; }
+
+.es-masked {
+  padding: 2px 6px;
+  border: 1px solid #e4e0ec;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #55525e;
+  font-size: 10px;
+  letter-spacing: 0.3px;
+}
+
+.es-connection { font-size: 10px; color: #8a8795; }
+.es-connection-valid { color: #1e7a52; }
+.es-connection-invalid-key,
+.es-connection-network-error,
+.es-connection-rate-limited { color: #b2413b; }
+
+.es-hint {
+  display: block;
+  margin: 3px 0;
+  color: #9a96a6;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.es-hint-error { color: #b2413b; }
+
+.es-input-row,
+.es-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.es-input-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid #e3e0ea;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #33313b;
+  font-size: 11px;
+  outline: none;
+}
+
+.es-input-row input:focus {
+  border-color: #b9a5dc;
+  box-shadow: 0 0 0 2px rgba(107, 79, 160, 0.08);
+}
+
+.es-action-row button {
+  height: 27px;
+  padding: 0 11px;
+  border: 1px solid #ddd4ee;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #5b4a8a;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.es-action-row button:hover:not(:disabled) {
+  border-color: #c9bde6;
+  background: #f7f3fd;
+}
+
+.es-action-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+.es-action-row button.es-danger { border-color: #efc7c7; color: #b2413b; }
+
+.es-text-button {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #6b4fa0;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.es-text-button:hover { background: #f4f0fa; }
+
+.es-message {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #f4f3f8;
+  color: #55525e;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+/* 期刊指标面板状态条：查询中 / 失败 / 无数据 / 未配置 */
+.es-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #e7e4ee;
+  border-radius: 9px;
+  background: #faf9fc;
+  color: #6d6a78;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.es-state-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.es-state-loading {
+  border-color: #d9e4f2;
+  background: #f3f7fc;
+  color: #3f6594;
+}
+
+.es-state-error {
+  border-color: #f1d0cd;
+  background: #fdf3f3;
+  color: #a53d37;
+}
+
+.es-state-empty {
+  border-color: #e7e4ee;
+  background: #f7f6f9;
+  color: #7c7988;
+}
+
+.es-state-ok {
+  border-color: #cfe8da;
+  background: #f2f9f5;
+  color: #1e6b48;
+}
+
+.es-state-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.es-state-loading .es-state-dot { animation: es-pulse 0.9s ease-in-out infinite; }
+
+@keyframes es-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+.es-link {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #6b4fa0;
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.es-link:hover { text-decoration: underline; }

@@ -1,0 +1,1051 @@
+/**
+ * 论文写作全屏编辑器：
+ * - 论文页面：标题 / 作者 / 单位 / 摘要 / 关键词 + 富文本正文（标题、加粗、列表、表格、图片、上下标、引用角标）+ 参考文献；
+ * - 工具栏：文献引用（从文献库挑选并插入 [n] 角标）、参考文献管理、AI 润色/建议面板、导出（Word / PDF / Markdown / HTML）；
+ * - 自动保存（防抖 700ms，Ctrl+S 立即保存，关闭时兜底落盘）。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { LibraryRecord } from '../library/LibraryView'
+import RichTextEditor, { type RichTextEditorHandle } from '../notes/RichTextEditor'
+import { htmlToPlainText } from '../notes/richText'
+import type { WritingExportFormat, WritingExportResult } from '../../../shared/writingTypes'
+import {
+  displayKeywordsInput,
+  formatReference,
+  parseKeywordsInput,
+  referenceFromRecord,
+  type WritingOutlineNode,
+  type WritingPaper,
+  type WritingReference
+} from './writingStore'
+import WritingNavigator from './WritingNavigator'
+import {
+  loadWritingTemplates,
+  saveWritingTemplates,
+  templateFromPaper
+} from './writingTemplates'
+import {
+  WRITING_EXPORT_OPTIONS,
+  exportWritingPaper
+} from './paperExport'
+import {
+  WRITING_AI_ACTIONS,
+  buildWritingAiPrompt,
+  makeWritingAiRequestId,
+  runWritingAi,
+  writingAiConfigAvailable,
+  type WritingAiAction
+} from './writingAi'
+import './writing.css'
+
+type Props = {
+  paper: WritingPaper
+  /** 文献库全部记录（用于插入引用与参考文献）。 */
+  libraryRecords: LibraryRecord[]
+  onChange: (patch: Partial<WritingPaper>) => void
+  onClose: () => void
+}
+
+type SidePanel = 'none' | 'refs' | 'ai'
+
+function formatTime(value: number): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  })
+}
+
+function escapeHtmlText(value: string): string {
+  return singleEscape(value)
+}
+
+function singleEscape(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function recordSummary(record: LibraryRecord): { title: string; meta: string; kind: 'article' | 'literature' } {
+  const isArticle = Boolean(record.isClip || record.identifierKind === 'clip')
+  const title = (record.metadata?.title || record.name || '未命名').trim()
+  const authors = record.metadata?.authors ?? []
+  const authorText = isArticle ? record.clipAuthor || authors[0] || '' : authors.slice(0, 2).join(', ')
+  const year = String(record.metadata?.year || '').trim()
+  const source = isArticle ? record.clipSite || '' : record.publicationTitle || record.metadata?.journal || ''
+  const meta = [authorText, year, source].filter(Boolean).join(' · ')
+  return { title, meta, kind: isArticle ? 'article' : 'literature' }
+}
+
+/** 去掉正文中的引用角标并重新编号（删除参考文献时同步正文编号）。 */
+function renumberCitations(html: string, references: WritingReference[]): string {
+  try {
+    const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`, 'text/html')
+    const sups = Array.from(doc.body.querySelectorAll('sup[data-cite-id]'))
+    for (const sup of sups) {
+      const id = sup.getAttribute('data-cite-id') || ''
+      const index = references.findIndex((ref) => ref.id === id)
+      if (index >= 0) {
+        sup.textContent = `[${index + 1}]`
+      } else {
+        sup.remove()
+      }
+    }
+    return doc.body.innerHTML
+  } catch {
+    return html
+  }
+}
+
+export default function WritingEditor({ paper, libraryRecords, onChange, onClose }: Props) {
+  const [title, setTitle] = useState(paper.title)
+  const [authors, setAuthors] = useState(paper.authors)
+  const [affiliation, setAffiliation] = useState(paper.affiliation)
+  const [abstract, setAbstract] = useState(paper.abstract)
+  const [keywordsInput, setKeywordsInput] = useState(() => displayKeywordsInput(paper.keywords))
+  const [content, setContent] = useState(paper.content)
+  const [outline, setOutline] = useState<WritingOutlineNode[]>(paper.outline ?? [])
+  const [references, setReferences] = useState<WritingReference[]>(paper.references)
+  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
+  const [navCollapsed, setNavCollapsed] = useState(false)
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
+  const [templateName, setTemplateName] = useState('')
+  const [templateDesc, setTemplateDesc] = useState('')
+  const [templateNotice, setTemplateNotice] = useState('')
+
+  const [sidePanel, setSidePanel] = useState<SidePanel>('none')
+  const [citeOpen, setCiteOpen] = useState(false)
+  const [citeQuery, setCiteQuery] = useState('')
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportBusy, setExportBusy] = useState<WritingExportFormat | null>(null)
+  const [exportNotice, setExportNotice] = useState<{ text: string; path?: string; error?: boolean } | null>(null)
+  const [exportMenuRect, setExportMenuRect] = useState<{ left: number; top: number } | null>(null)
+
+  // AI 面板
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiAction, setAiAction] = useState<WritingAiAction | null>(null)
+  const [aiResult, setAiResult] = useState('')
+  const [aiError, setAiError] = useState('')
+  const [aiInput, setAiInput] = useState('')
+  const [aiNotice, setAiNotice] = useState('')
+  const [aiTargetUsed, setAiTargetUsed] = useState<'selection' | 'body' | 'abstract'>('body')
+  const [selectionLength, setSelectionLength] = useState(0)
+  const [aiConfigOk, setAiConfigOk] = useState(() => writingAiConfigAvailable())
+  const aiRequestRef = useRef<string | null>(null)
+  const editorWrapRef = useRef<HTMLDivElement>(null)
+  const editorHandle = useRef<RichTextEditorHandle | null>(null)
+  const selectionTextRef = useRef('')
+  /** Word 风格顶部功能区宿主：RichTextEditor 的格式工具条通过 portal 渲染到这里。 */
+  const [ribbonHost, setRibbonHost] = useState<HTMLDivElement | null>(null)
+  const abstractRef = useRef<HTMLTextAreaElement | null>(null)
+
+  // 自动保存：合并补丁后防抖写入
+  const pendingRef = useRef<Partial<WritingPaper>>({})
+  const timerRef = useRef<number | null>(null)
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+
+  const flushSave = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    const patch = pendingRef.current
+    pendingRef.current = {}
+    if (Object.keys(patch).length === 0) {
+      setSaveState('saved')
+      return
+    }
+    onChangeRef.current(patch)
+    setSaveState('saved')
+  }, [])
+
+  const scheduleSave = useCallback(
+    (patch: Partial<WritingPaper>) => {
+      pendingRef.current = { ...pendingRef.current, ...patch }
+      setSaveState('saving')
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null
+        flushSave()
+      }, 700)
+    },
+    [flushSave]
+  )
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      const patch = pendingRef.current
+      if (Object.keys(patch).length > 0) {
+        pendingRef.current = {}
+        onChangeRef.current(patch)
+      }
+    }
+  }, [])
+
+  // 摘要 textarea 随内容自动撑高，视觉上像文档中的一段文字而不是输入框
+  useEffect(() => {
+    const el = abstractRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.max(27, el.scrollHeight)}px`
+  }, [abstract])
+
+  const wordCount = useMemo(() => {
+    const body = htmlToPlainText(content || '').replace(/\s+/g, '')
+    const abs = abstract.replace(/\s+/g, '')
+    return body.length + abs.length
+  }, [content, abstract])
+
+  // 跟踪编辑器内的选中文本（供 AI 润色选中片段 / 替换选中）
+  useEffect(() => {
+    const onSelectionChange = (): void => {
+      const wrap = editorWrapRef.current
+      if (!wrap) return
+      const editable = wrap.querySelector('.cw-rt-surface')
+      const selection = window.getSelection()
+      if (!editable || !selection || selection.rangeCount === 0) return
+      if (!selection.anchorNode || !editable.contains(selection.anchorNode)) return
+      if (selection.isCollapsed) {
+        selectionTextRef.current = ''
+        setSelectionLength((prev) => (prev === 0 ? prev : 0))
+        return
+      }
+      const text = selection.toString()
+      selectionTextRef.current = text
+      setSelectionLength(text.length)
+    }
+    document.addEventListener('selectionchange', onSelectionChange)
+    return () => document.removeEventListener('selectionchange', onSelectionChange)
+  }, [])
+
+  // 关闭导出菜单 / 弹窗外点
+  useEffect(() => {
+    const close = (event: globalThis.MouseEvent): void => {
+      const target = event.target as HTMLElement | null
+      if (!target?.closest?.('.cw-writer-export-wrap')) setExportOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [])
+
+  const updateContent = (html: string): void => {
+    setContent(html)
+    scheduleSave({ content: sanitizeForPaper(html) })
+  }
+
+  const updateOutline = (next: WritingOutlineNode[]): void => {
+    setOutline(next)
+    scheduleSave({ outline: next })
+  }
+
+  const writeOutlineToBody = (html: string): void => {
+    editorHandle.current?.focusEnd()
+    editorHandle.current?.insertHtml(html)
+  }
+
+  const openTemplateDialog = (): void => {
+    flushSave()
+    setTemplateName(title.trim() || '论文模板')
+    setTemplateDesc('')
+    setTemplateDialogOpen(true)
+  }
+
+  const confirmSaveTemplate = (): void => {
+    const name = templateName.trim()
+    if (!name) return
+    flushSave()
+    const snapshot: WritingPaper = {
+      ...paper,
+      title,
+      authors,
+      affiliation,
+      abstract,
+      keywords: parseKeywordsInput(keywordsInput),
+      content,
+      outline,
+      references
+    }
+    const template = templateFromPaper(snapshot, name, templateDesc)
+    const existing = loadWritingTemplates()
+    saveWritingTemplates([template, ...existing])
+    setTemplateDialogOpen(false)
+    setTemplateNotice(`已保存为模板「${template.name}」，下次新建论文时可选用`)
+    window.setTimeout(() => setTemplateNotice(''), 3000)
+  }
+
+  /** 标题 / 作者等字段变化统一走这里 */
+  const fieldSetters = {
+    title: (value: string) => {
+      setTitle(value)
+      scheduleSave({ title: value })
+    },
+    authors: (value: string) => {
+      setAuthors(value)
+      scheduleSave({ authors: value })
+    },
+    affiliation: (value: string) => {
+      setAffiliation(value)
+      scheduleSave({ affiliation: value })
+    },
+    abstract: (value: string) => {
+      setAbstract(value)
+      scheduleSave({ abstract: value })
+    },
+    keywords: (value: string) => {
+      setKeywordsInput(value)
+      scheduleSave({ keywords: parseKeywordsInput(value) })
+    }
+  }
+
+  const sortedRecords = useMemo(() => {
+    const list = libraryRecords.filter((record) => !record.trashedAt)
+    const needle = citeQuery.trim().toLowerCase()
+    if (!needle) return list
+    return list.filter((record) => {
+      const info = recordSummary(record)
+      return [
+        info.title,
+        info.meta,
+        record.metadata?.doi || record.doi || '',
+        (record.keywords ?? []).join(' '),
+        (record.tags ?? []).join(' ')
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(needle)
+    })
+  }, [libraryRecords, citeQuery])
+
+  const insertCitation = (record: LibraryRecord): void => {
+    flushSave()
+    let ref = references.find((item) => item.recordId === record.id)
+    let nextRefs = references
+    if (!ref) {
+      ref = referenceFromRecord(record)
+      nextRefs = [...references, ref]
+      setReferences(nextRefs)
+      scheduleSave({ references: nextRefs })
+    }
+    const index = nextRefs.findIndex((item) => item.id === ref.id)
+    const marker = `<sup data-cite-id="${ref.id}">[${index + 1}]</sup>`
+    editorHandle.current?.insertHtml(marker)
+    setCiteOpen(false)
+    setCiteQuery('')
+  }
+
+  const removeReference = (id: string): void => {
+    const nextRefs = references.filter((item) => item.id !== id)
+    const nextContent = renumberCitations(content, nextRefs)
+    setReferences(nextRefs)
+    setContent(nextContent)
+    scheduleSave({ references: nextRefs, content: sanitizeForPaper(nextContent) })
+  }
+
+  const doExport = async (format: WritingExportFormat): Promise<void> => {
+    flushSave()
+    setExportOpen(false)
+    setExportBusy(format)
+    setExportNotice(null)
+    let result: WritingExportResult = {}
+    try {
+      result = await exportWritingPaper(
+        {
+          title,
+          authors,
+          affiliation,
+          abstract,
+          keywords: parseKeywordsInput(keywordsInput),
+          content,
+          references
+        },
+        format
+      )
+    } catch (error) {
+      result = { error: error instanceof Error ? error.message : String(error) }
+    }
+    setExportBusy(null)
+    if (result?.canceled) return
+    if (result?.error) {
+      setExportNotice({ text: `导出失败：${result.error}`, error: true })
+    } else if (result?.path) {
+      setExportNotice({ text: '已导出：', path: result.path })
+    }
+  }
+
+  const runAi = async (action: WritingAiAction, customInstruction = ''): Promise<void> => {
+    if (aiBusy) return
+    setAiConfigOk(writingAiConfigAvailable())
+    if (!writingAiConfigAvailable()) {
+      setAiError('尚未配置 AI 接口，请先在「设置 → AI 识别」填写接口地址、模型与 API Key。')
+      return
+    }
+    flushSave()
+    const meta = WRITING_AI_ACTIONS.find((item) => item.id === action)
+    const selection = selectionTextRef.current || ''
+    const bodyText = htmlToPlainText(content || '')
+    const keywords = parseKeywordsInput(keywordsInput)
+    let prompt = buildWritingAiPrompt(action, {
+      title,
+      abstract,
+      keywords,
+      bodyText,
+      selection
+    })
+    if (customInstruction.trim()) {
+      const target = selection.trim() || bodyText.slice(0, 4000)
+      prompt = `【补充要求】${customInstruction.trim()}\n\n【需要处理的内容】\n${target}\n\n${prompt.split('【原文】')[0].split('【正文（节选）】')[0]}`
+    }
+    const targetUsed: 'selection' | 'body' | 'abstract' =
+      action === 'abstract'
+        ? 'abstract'
+        : meta?.target === 'selection' && selection.trim()
+          ? 'selection'
+          : 'body'
+    setAiTargetUsed(targetUsed)
+    const requestId = makeWritingAiRequestId()
+    aiRequestRef.current = requestId
+    setAiAction(action)
+    setAiBusy(true)
+    setAiResult('')
+    setAiError('')
+    setAiNotice(customInstruction.trim() ? '正在按你的要求处理…' : `正在${meta?.label ?? '生成'}…`)
+    try {
+      const result = await runWritingAi({
+        requestId,
+        prompt,
+        onDelta: (full) => {
+          setAiResult(full)
+        }
+      })
+      setAiResult(result)
+      setAiNotice('生成完成')
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : String(error))
+      setAiNotice('')
+    } finally {
+      aiRequestRef.current = null
+      setAiBusy(false)
+    }
+  }
+
+  const stopAi = (): void => {
+    if (aiRequestRef.current) {
+      void window.api?.aiChatAbort?.(aiRequestRef.current)
+      void window.api?.aiExternalAbort?.(aiRequestRef.current)
+      aiRequestRef.current = null
+    }
+    setAiBusy(false)
+    setAiNotice('已停止生成')
+  }
+
+  const applyAiResult = (): void => {
+    const text = aiResult.trim()
+    if (!text) return
+    if (aiTargetUsed === 'abstract') {
+      fieldSetters.abstract(text.replace(/^摘要[:：]\s*/, ''))
+      setAiNotice('已填入摘要')
+      return
+    }
+    if (aiAction === 'keywords') {
+      const cleaned = text
+        .replace(/^关键词[:：]\s*/, '')
+        .split(/[;；,，\n]/)
+        .map((item) => item.replace(/^\d+[.、\s]+/, '').trim())
+        .filter(Boolean)
+      fieldSetters.keywords(cleaned.join('；'))
+      setAiNotice('已填入关键词')
+      return
+    }
+    if (aiAction === 'advice') {
+      setAiNotice('写作建议仅供查看，可复制到参考笔记中')
+      return
+    }
+    const html = text
+      .split(/\n{2,}/)
+      .map((paragraph) => `<p>${escapeHtmlText(paragraph).replace(/\n/g, '<br/>')}</p>`)
+      .join('')
+    if (aiTargetUsed === 'selection') {
+      editorHandle.current?.insertHtml(html)
+      setAiNotice('已替换选中内容')
+    } else {
+      editorHandle.current?.focusEnd()
+      editorHandle.current?.insertHtml(html)
+      setAiNotice('已插入到正文末尾')
+    }
+  }
+
+  const copyAiResult = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(aiResult)
+      setAiNotice('已复制到剪贴板')
+    } catch {
+      setAiNotice('复制失败，请手动选择文本复制')
+    }
+  }
+
+  const toggleSidePanel = (panel: SidePanel): void => {
+    if (panel === 'ai') setAiConfigOk(writingAiConfigAvailable())
+    setSidePanel((current) => (current === panel ? 'none' : panel))
+  }
+
+  const onCiteSearchKey = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Escape') setCiteOpen(false)
+  }
+
+  return (
+    <div className="cw-writer-backdrop" data-writing-editor role="dialog" aria-modal="true" aria-label="论文写作">
+      <div className="cw-writer-window">
+        <header className="cw-writer-topbar">
+          <button
+            type="button"
+            className={`cw-writer-btn cw-writer-nav-toggle ${navCollapsed ? '' : 'is-active'}`}
+            data-writer-action="nav-toggle"
+            title={navCollapsed ? '展开侧边栏（目录 / 大纲 / 思维导图）' : '收起侧边栏（目录 / 大纲 / 思维导图）'}
+            aria-label="切换写作侧边栏"
+            onClick={() => setNavCollapsed((value) => !value)}
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M9 4v16M12 9h6M12 13h6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="cw-writer-btn cw-writer-back"
+            data-writer-action="close"
+            title="完成写作并返回论文列表"
+            onClick={() => {
+              flushSave()
+              onClose()
+            }}
+          >
+            ← 返回列表
+          </button>
+          <div className="cw-writer-doc-name" title={title || '未命名论文'}>
+            {title.trim() || '未命名论文'}
+          </div>
+          <span className={`cw-writer-save-state ${saveState === 'saving' ? 'is-saving' : ''}`}>
+            {saveState === 'saving' ? '保存中…' : '已保存'}
+          </span>
+          <span className="cw-writer-wordcount" title="正文字数（含摘要，不计空白）">
+            {wordCount.toLocaleString('zh-CN')} 字
+          </span>
+          <span className="cw-writer-topbar-spacer" />
+          <button
+            type="button"
+            className="cw-writer-btn"
+            data-writer-action="cite"
+            title="从文献库选择文献并插入引用角标"
+            onClick={() => {
+              setCiteQuery('')
+              setCiteOpen(true)
+            }}
+          >
+            引用文献
+          </button>
+          <button
+            type="button"
+            className={`cw-writer-btn ${sidePanel === 'refs' ? 'is-active' : ''}`}
+            data-writer-action="refs"
+            title="管理参考文献列表"
+            onClick={() => toggleSidePanel('refs')}
+          >
+            参考文献{references.length > 0 ? `（${references.length}）` : ''}
+          </button>
+          <button
+            type="button"
+            className={`cw-writer-btn cw-writer-ai-toggle ${sidePanel === 'ai' ? 'is-active' : ''}`}
+            data-writer-action="ai"
+            title="打开 AI 润色与写作建议面板"
+            onClick={() => toggleSidePanel('ai')}
+          >
+            AI 润色
+          </button>
+          <button
+            type="button"
+            className="cw-writer-btn"
+            data-writer-action="save-template"
+            title="把当前论文的正文结构、大纲、关键词与单位保存为我的模板"
+            onClick={openTemplateDialog}
+          >
+            存为模板
+          </button>
+          <div className="cw-writer-export-wrap">
+            <button
+              type="button"
+              className="cw-writer-btn cw-writer-export-btn"
+              data-writer-action="export"
+              title="导出论文"
+              disabled={exportBusy !== null}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect()
+                setExportMenuRect({ left: Math.max(12, Math.min(rect.right - 230, window.innerWidth - 242)), top: rect.bottom + 6 })
+                setExportOpen((value) => !value)
+              }}
+            >
+              {exportBusy ? '正在导出…' : '导出 ▾'}
+            </button>
+            {exportOpen && exportMenuRect && (
+              <div
+                className="cw-writer-export-menu"
+                role="menu"
+                style={{ left: exportMenuRect.left, top: exportMenuRect.top }}
+              >
+                {WRITING_EXPORT_OPTIONS.map((option) => (
+                  <button
+                    key={option.format}
+                    type="button"
+                    role="menuitem"
+                    data-export-format={option.format}
+                    onClick={() => void doExport(option.format)}
+                  >
+                    <strong>{option.label}</strong>
+                    <span>{option.hint}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="cw-writer-btn cw-writer-done"
+            data-writer-action="done"
+            onClick={() => {
+              flushSave()
+              onClose()
+            }}
+          >
+            完成
+          </button>
+        </header>
+
+        {/* Word 风格功能区：格式工具条（RichTextEditor portal 目标） */}
+        <div className="cw-writer-ribbon" ref={setRibbonHost} data-writer-ribbon />
+
+        <div className="cw-writer-content">
+          <WritingNavigator
+            title={title}
+            content={content}
+            outline={outline}
+            collapsed={navCollapsed}
+            onChangeOutline={updateOutline}
+            onToggleCollapse={() => setNavCollapsed((value) => !value)}
+            onWriteOutline={writeOutlineToBody}
+          />
+          <div className="cw-writer-main">
+          <div className="cw-writer-scroll">
+            <article className="cw-writer-paper" data-writing-paper>
+              <input
+                className="cw-writer-title-input"
+                data-writer-title
+                type="text"
+                value={title}
+                aria-label="论文标题"
+                onChange={(event) => fieldSetters.title(event.target.value)}
+              />
+              <div className="cw-writer-meta-row">
+                <input
+                  className="cw-writer-authors-input"
+                  data-writer-authors
+                  type="text"
+                  value={authors}
+                  aria-label="作者"
+                  onChange={(event) => fieldSetters.authors(event.target.value)}
+                />
+                <input
+                  className="cw-writer-affiliation-input"
+                  data-writer-affiliation
+                  type="text"
+                  value={affiliation}
+                  aria-label="作者单位"
+                  onChange={(event) => fieldSetters.affiliation(event.target.value)}
+                />
+              </div>
+              <div className="cw-writer-abstract-line">
+                <label className="cw-writer-inline-label" htmlFor="cw-writer-abstract">
+                  摘要：
+                </label>
+                <textarea
+                  id="cw-writer-abstract"
+                  ref={abstractRef}
+                  data-writer-abstract
+                  value={abstract}
+                  rows={1}
+                  onChange={(event) => fieldSetters.abstract(event.target.value)}
+                />
+              </div>
+              <div className="cw-writer-keywords-row">
+                <label className="cw-writer-inline-label" htmlFor="cw-writer-keywords">
+                  关键词：
+                </label>
+                <input
+                  id="cw-writer-keywords"
+                  data-writer-keywords
+                  type="text"
+                  value={keywordsInput}
+                  aria-label="关键词"
+                  onChange={(event) => fieldSetters.keywords(event.target.value)}
+                />
+              </div>
+              <div className="cw-writer-body" ref={editorWrapRef}>
+                <RichTextEditor
+                  value={content}
+                  onChange={updateContent}
+                  placeholder=""
+                  ariaLabel="论文正文"
+                  handleRef={editorHandle}
+                  toolbarHost={ribbonHost}
+                  onSave={flushSave}
+                />
+              </div>
+              {references.length > 0 && (
+                <section className="cw-writer-references" data-writer-refs>
+                  <h2>参考文献</h2>
+                  <ol>
+                    {references.map((ref, index) => (
+                      <li key={ref.id} data-ref-id={ref.id}>
+                        <span className="cw-writer-ref-index">[{index + 1}]</span>
+                        <span>{formatReference(ref)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+            </article>
+          </div>
+
+          {sidePanel === 'refs' && (
+            <aside className="cw-writer-side cw-writer-refs-panel" aria-label="参考文献管理">
+              <div className="cw-writer-side-head">
+                <strong>参考文献</strong>
+                <button type="button" className="cw-writer-side-close" title="关闭" onClick={() => setSidePanel('none')}>
+                  ×
+                </button>
+              </div>
+              <div className="cw-writer-side-actions">
+                <button
+                  type="button"
+                  className="cw-writer-btn primary"
+                  data-writer-action="refs-add"
+                  onClick={() => {
+                    setCiteQuery('')
+                    setCiteOpen(true)
+                  }}
+                >
+                  ＋ 从文献库引用
+                </button>
+              </div>
+              {references.length === 0 ? (
+                <p className="cw-writer-side-empty">
+                  还没有参考文献。点击「从文献库引用」挑选文献，插入角标后会自动生成文末参考文献列表。
+                </p>
+              ) : (
+                <ol className="cw-writer-refs-list">
+                  {references.map((ref, index) => (
+                    <li key={ref.id} data-ref-item={ref.id}>
+                      <span className="cw-writer-ref-index">[{index + 1}]</span>
+                      <span className="cw-writer-ref-text">{formatReference(ref)}</span>
+                      <button
+                        type="button"
+                        className="cw-writer-ref-remove"
+                        title="移除该参考文献（正文中的角标会同步重排）"
+                        data-ref-remove={ref.id}
+                        onClick={() => removeReference(ref.id)}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </aside>
+          )}
+
+          {sidePanel === 'ai' && (
+            <aside className="cw-writer-side cw-writer-ai-panel" aria-label="AI 润色与建议">
+              <div className="cw-writer-side-head">
+                <strong>AI 润色与建议</strong>
+                <button type="button" className="cw-writer-side-close" title="关闭" onClick={() => setSidePanel('none')}>
+                  ×
+                </button>
+              </div>
+              {!aiConfigOk && (
+                <div className="cw-writer-ai-warn">
+                  尚未配置 AI 接口。请先到「设置 → AI 识别」填写接口地址、模型与 API Key。
+                </div>
+              )}
+              <div className="cw-writer-ai-selection-hint">
+                {selectionLength > 0
+                  ? `已选中正文 ${selectionLength} 字：润色 / 学术化 / 精简会作用于选中文字，可一键替换。`
+                  : '未选中文字：润色 / 学术化 / 精简会作用于正文全文（结果可复制或追加到末尾）；选中一段文字可针对性改写。'}
+              </div>
+              <div className="cw-writer-ai-actions">
+                {WRITING_AI_ACTIONS.map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    className={`cw-writer-ai-chip ${aiAction === action.id ? 'is-active' : ''}`}
+                    data-ai-action={action.id}
+                    title={action.hint}
+                    disabled={aiBusy}
+                    onClick={() => void runAi(action.id)}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+              <div className="cw-writer-ai-custom">
+                <input
+                  type="text"
+                  value={aiInput}
+                  data-ai-instruction
+                  placeholder="自定义要求，例如：改为更正式的语气 / 补充过渡句…"
+                  aria-label="自定义 AI 要求"
+                  onChange={(event) => setAiInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && aiInput.trim() && !aiBusy) {
+                      void runAi('polish', aiInput.trim())
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="cw-writer-btn"
+                  data-ai-action="custom"
+                  disabled={aiBusy || !aiInput.trim()}
+                  onClick={() => void runAi('polish', aiInput.trim())}
+                >
+                  按此要求改写
+                </button>
+              </div>
+              {aiNotice && <div className="cw-writer-ai-notice">{aiNotice}</div>}
+              {aiError && <div className="cw-writer-ai-error">{aiError}</div>}
+              {(aiResult || aiBusy) && (
+                <div className="cw-writer-ai-result" data-ai-result>
+                  <div className="cw-writer-ai-result-head">
+                    <span>{aiAction ? WRITING_AI_ACTIONS.find((item) => item.id === aiAction)?.label : '结果'}</span>
+                    {aiBusy && (
+                      <button type="button" className="cw-writer-ai-stop" onClick={stopAi}>
+                        停止
+                      </button>
+                    )}
+                  </div>
+                  <div className="cw-writer-ai-result-text">
+                    {aiResult || '正在生成…'}
+                  </div>
+                  {aiResult && !aiBusy && (
+                    <div className="cw-writer-ai-result-actions">
+                      {(aiTargetUsed === 'abstract' ||
+                        aiAction === 'keywords' ||
+                        aiAction === 'continue' ||
+                        (aiTargetUsed === 'selection' &&
+                          (aiAction === 'polish' || aiAction === 'academic' || aiAction === 'shorten'))) && (
+                        <button
+                          type="button"
+                          className="cw-writer-btn primary"
+                          data-ai-apply
+                          onClick={applyAiResult}
+                        >
+                          {aiTargetUsed === 'abstract'
+                            ? '填入摘要'
+                            : aiAction === 'keywords'
+                              ? '填入关键词'
+                              : aiTargetUsed === 'selection'
+                                ? '替换选中'
+                                : '插入到正文末尾'}
+                        </button>
+                      )}
+                      <button type="button" className="cw-writer-btn" data-ai-copy onClick={() => void copyAiResult()}>
+                        复制
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </aside>
+          )}
+          </div>
+        </div>
+      </div>
+
+      {citeOpen && (
+        <div className="cw-writer-modal-backdrop" onClick={() => setCiteOpen(false)}>
+          <div
+            className="cw-writer-cite-modal"
+            role="dialog"
+            aria-label="选择要引用的文献"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="cw-writer-cite-head">
+              <strong>插入引用</strong>
+              <button type="button" className="cw-writer-side-close" title="关闭" onClick={() => setCiteOpen(false)}>
+                ×
+              </button>
+            </div>
+            <input
+              className="cw-writer-cite-search"
+              data-cite-search
+              type="search"
+              autoFocus
+              value={citeQuery}
+              placeholder="搜索文献库 / 文章库的标题、作者、DOI、关键词"
+              aria-label="搜索文献"
+              onChange={(event) => setCiteQuery(event.target.value)}
+              onKeyDown={onCiteSearchKey}
+            />
+            <div className="cw-writer-cite-list">
+              {sortedRecords.length === 0 ? (
+                <div className="cw-writer-cite-empty">
+                  {libraryRecords.length === 0
+                    ? '文献库还是空的：先在「导入」或「文章库」添加文献，再回来引用。'
+                    : '没有匹配的文献'}
+                </div>
+              ) : (
+                sortedRecords.slice(0, 200).map((record) => {
+                  const info = recordSummary(record)
+                  const cited = references.some((ref) => ref.recordId === record.id)
+                  return (
+                    <button
+                      key={record.id}
+                      type="button"
+                      className="cw-writer-cite-item"
+                      data-cite-option={record.id}
+                      onClick={() => insertCitation(record)}
+                    >
+                      <span className={`cw-writer-cite-kind is-${info.kind}`}>
+                        {info.kind === 'article' ? '文章' : '文献'}
+                      </span>
+                      <span className="cw-writer-cite-text">
+                        <strong>{info.title}</strong>
+                        <em>{info.meta || '未识别作者 / 年份'}</em>
+                      </span>
+                      {cited && <span className="cw-writer-cite-cited">已引用</span>}
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {templateDialogOpen && (
+        <div
+          className="cw-writer-modal-backdrop"
+          onClick={() => setTemplateDialogOpen(false)}
+        >
+          <div
+            className="cw-writer-template-save-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="存为模板"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="cw-writer-cite-head">
+              <strong>存为模板</strong>
+              <button type="button" className="cw-writer-side-close" title="关闭" onClick={() => setTemplateDialogOpen(false)}>
+                ×
+              </button>
+            </div>
+            <div className="cw-writer-template-save-body">
+              <p className="cw-writer-template-save-hint">
+                模板会保存当前论文的正文结构（含表格、标题层级）、大纲、关键词与单位；不保存标题、作者、摘要与参考文献。
+              </p>
+              <label>
+                <span>模板名称</span>
+                <input
+                  autoFocus
+                  data-template-name-input
+                  value={templateName}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && templateName.trim()) confirmSaveTemplate()
+                  }}
+                />
+              </label>
+              <label>
+                <span>说明（选填）</span>
+                <input
+                  data-template-desc-input
+                  value={templateDesc}
+                  placeholder="例如：综述类论文结构 / 实验报告三段式"
+                  onChange={(event) => setTemplateDesc(event.target.value)}
+                />
+              </label>
+              <div className="cw-writer-template-save-actions">
+                <button type="button" className="cw-writer-btn" onClick={() => setTemplateDialogOpen(false)}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="cw-writer-btn primary"
+                  data-template-confirm
+                  disabled={!templateName.trim()}
+                  onClick={confirmSaveTemplate}
+                >
+                  保存模板
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {templateNotice && (
+        <div className="cw-writer-toast" data-template-toast>
+          <span>{templateNotice}</span>
+          <button type="button" className="cw-writer-toast-close" onClick={() => setTemplateNotice('')}>
+            ×
+          </button>
+        </div>
+      )}
+
+      {exportNotice && (
+        <div className={`cw-writer-toast ${exportNotice.error ? 'is-error' : ''}`} data-export-toast>
+          <span>
+            {exportNotice.text}
+            {exportNotice.path && <code>{exportNotice.path}</code>}
+          </span>
+          {exportNotice.path && (
+            <button
+              type="button"
+              onClick={() => {
+                void window.api?.exportReveal?.(exportNotice.path || '')
+              }}
+            >
+              打开所在文件夹
+            </button>
+          )}
+          <button type="button" className="cw-writer-toast-close" onClick={() => setExportNotice(null)}>
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 保存前做一次白名单清理（保留表格、引用角标等扩展标签）。 */
+function sanitizeForPaper(html: string): string {
+  return sanitizeRichHtmlLoose(html)
+}
+
+function sanitizeRichHtmlLoose(html: string): string {
+  // 编辑器自身已确保结构安全；这里只做轻量清理，避免每次输入都重建 DOM 造成光标丢失。
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/\son\w+="[^"]*"/gi, '')
+    .replace(/\son\w+='[^']*'/gi, '')
+}
+
+export { formatTime }

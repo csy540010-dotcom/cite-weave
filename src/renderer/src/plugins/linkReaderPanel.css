@@ -1,0 +1,56 @@
+/* 官方可选插件「链接解读」面板：在链接转资料面板样式基础上补结果展示区 */
+.cw-link-reader-panel .cw-link-import-desc {
+  color: #555;
+}
+
+.cw-link-reader-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid #e6e1f2;
+  border-radius: 8px;
+  background: #faf9fe;
+}
+
+.cw-link-reader-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cw-link-reader-result-head strong {
+  color: #4a3f78;
+  font-size: 12.5px;
+}
+
+.cw-link-reader-result-head span {
+  color: #8a85a0;
+  font-size: 11px;
+}
+
+.cw-link-reader-summary {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  color: #34343c;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cw-link-reader-summary.empty {
+  color: #8a85a0;
+}
+
+.cw-link-reader-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #9a97a8;
+  font-size: 11px;
+  line-height: 1.5;
+}

@@ -1,0 +1,527 @@
+/* 期刊指标面板：卡片化信息层级，与详情侧栏的白色 + 淡紫强调色保持一致 */
+
+.journal-divider {
+  height: 1px;
+  margin: 4px 0 14px;
+  background: linear-gradient(90deg, #eceaf2, rgba(236, 234, 242, 0));
+}
+
+/* ---------- 标题与操作 ---------- */
+.journal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.journal-heading-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.journal-heading h4 {
+  margin: 0;
+  color: #2f2e36;
+  font-size: 13px;
+  font-weight: 680;
+  letter-spacing: 0.2px;
+}
+
+.journal-source-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1edf8;
+  color: #6b5a8e;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.journal-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.journal-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #8a8894;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.journal-icon-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.journal-icon-button:hover:not(:disabled) {
+  background: #f4f1fa;
+  color: #5b4a8a;
+}
+
+.journal-icon-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.journal-settings-button.active {
+  border-color: #e3d9f4;
+  background: #f3effb;
+  color: #5b4a8a;
+}
+
+.journal-refresh-button.is-refreshing svg {
+  animation: journal-spin 0.9s linear infinite;
+}
+
+@keyframes journal-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- 匹配期刊信息卡 ---------- */
+.journal-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 11px 12px;
+  border: 1px solid #ebe7f3;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fbfaff, #f6f3fc);
+}
+
+.journal-identity-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.journal-identity-kicker {
+  color: #9892a8;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.journal-identity-name {
+  color: #2f2447;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.journal-identity-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 1px;
+}
+
+.journal-id-chip {
+  padding: 2px 7px;
+  border: 1px solid #e6e0f2;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #6a6380;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.journal-state-pill {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.journal-state-pill.ok {
+  border-color: #cbe9d8;
+  background: #e8f6ee;
+  color: #1e7a52;
+}
+
+.journal-state-pill.empty {
+  border-color: #e7e4ee;
+  background: #f3f2f6;
+  color: #7c7988;
+}
+
+.journal-state-pill.warn {
+  border-color: #f0e2c4;
+  background: #fdf5e6;
+  color: #96702c;
+}
+
+.journal-state-pill.error {
+  border-color: #f3d2cf;
+  background: #fdeeee;
+  color: #b2413b;
+}
+
+/* ---------- 指标卡片 ---------- */
+.journal-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* 只有一项真实指标时占满整行，避免右侧留出突兀的空列。 */
+.journal-tiles > .journal-tile:only-child {
+  grid-column: 1 / -1;
+}
+
+.journal-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #ecebf1;
+  border-radius: 10px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.journal-tile:hover {
+  border-color: #ddd6ec;
+  box-shadow: 0 3px 10px rgba(72, 54, 112, 0.06);
+}
+
+.journal-tile-hero {
+  grid-column: 1 / -1;
+  padding: 12px 13px;
+  border-color: #e6dcf7;
+  background: linear-gradient(140deg, #faf7ff, #f3eefc);
+}
+
+.journal-tile-label {
+  color: #8b8896;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  line-height: 1.4;
+}
+
+.journal-tile-hero .journal-tile-label {
+  color: #7a6b9b;
+}
+
+.journal-tile-value {
+  color: #3b3352;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.journal-tile-hero .journal-tile-value {
+  color: #4b367a;
+  font-size: 25px;
+  line-height: 1.1;
+}
+
+.journal-tile-none {
+  color: #c4c1cd;
+  font-weight: 500;
+}
+
+.journal-tile.is-empty .journal-tile-value {
+  color: #c4c1cd;
+}
+
+.journal-tile-meta {
+  color: #9c99a6;
+  font-size: 9.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.journal-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: #f1eff6;
+  color: #6f6982;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.25;
+}
+
+.journal-tier-badge.tier-1 { background: #e6f4ec; color: #1c7a52; }
+.journal-tier-badge.tier-2 { background: #e9f1fb; color: #2d64a8; }
+.journal-tier-badge.tier-3 { background: #fbf2e1; color: #946a1f; }
+.journal-tier-badge.tier-4 { background: #f8ecea; color: #a04a42; }
+
+/* ---------- 中科院分区合并卡片 ---------- */
+.journal-cas {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 10px 11px;
+  border: 1px solid #ecebf1;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.journal-cas-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.journal-cas-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.journal-chip {
+  padding: 2px 8px;
+  border: 1px solid #eceaf2;
+  border-radius: 999px;
+  background: #f5f4f8;
+  color: #6f6b7c;
+  font-size: 10px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+/* ---------- 更多指标 ---------- */
+.journal-more {
+  margin-bottom: 8px;
+}
+
+.journal-more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 4px;
+  border: 0;
+  border-top: 1px dashed #eceaf2;
+  background: transparent;
+  color: #777483;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.journal-more-toggle:hover { color: #4f3f76; }
+
+.journal-more-arrow {
+  display: inline-block;
+  font-size: 10px;
+  transition: transform 0.16s ease;
+}
+
+.journal-more-arrow.open { transform: rotate(90deg); }
+
+.journal-more-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f4f1fa;
+  color: #6b5a8e;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.journal-more-fields {
+  margin-top: 2px;
+  margin-bottom: 0;
+}
+
+/* ---------- 最近更新 ---------- */
+.journal-updated {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid #f1eff4;
+  color: #9c99a6;
+  font-size: 10px;
+}
+
+.journal-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.journal-updated .journal-value {
+  color: #8a8795;
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 手动 ISSN 匹配 ---------- */
+.journal-manual-issn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 10px;
+  padding: 6px 8px;
+  border: 1px solid #efedf3;
+  border-radius: 9px;
+  background: #fbfbfc;
+}
+
+.journal-manual-label {
+  flex-shrink: 0;
+  color: #9a96a6;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.journal-manual-issn input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid #e3e0ea;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #3d3b46;
+  font-size: 11px;
+  outline: none;
+}
+
+.journal-manual-issn input:focus {
+  border-color: #b9a5dc;
+  box-shadow: 0 0 0 2px rgba(107, 79, 160, 0.08);
+}
+
+.journal-manual-issn button,
+.journal-confirm-button,
+.journal-import-actions button {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #ddd4ee;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #5b4a8a;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.journal-manual-issn button:hover:not(:disabled),
+.journal-confirm-button:hover:not(:disabled),
+.journal-import-actions button:hover:not(:disabled) {
+  border-color: #c9bde6;
+  background: #f7f3fd;
+}
+
+.journal-manual-issn button:disabled,
+.journal-confirm-button:disabled,
+.journal-import-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- 人工确认与消息 ---------- */
+.journal-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 10px 11px;
+  border: 1px solid #e2dcf5;
+  border-radius: 10px;
+  background: #faf8ff;
+  color: #5b4a8a;
+  font-size: 11px;
+}
+
+.journal-confirm strong {
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.journal-confirm p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.journal-confirm-button {
+  align-self: flex-start;
+  height: auto;
+  padding: 5px 10px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.journal-message {
+  margin-top: 8px;
+  color: #8a8795;
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+/* 兼容历史类名（其他模块若复用） */
+.journal-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.journal-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b0b0b0;
+}
+
+.journal-dot.success {
+  background: #48bd8a;
+  box-shadow: 0 0 0 3px #48bd8a18;
+}
+
+.journal-note {
+  color: #8f8f8f;
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
