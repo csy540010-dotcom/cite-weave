@@ -48,3 +48,9 @@ android-app/builds/
 design/_preview/
 # 高清参考图（仅本地留档，构建用 build/icon.ico）
 build/icon-hd-1920.png
+
+# 未完成的移动端原型与设计稿：本地继续开发，不进入公开仓库
+design/
+android-app/
+# macOS 图标暂未验证，先不随公开仓库分发
+build/icon.icns
