@@ -815,9 +815,13 @@ export async function runWritingExport(
     if (format === 'docx') {
       writeFileSync(filePath, buildDocx(paper, payload?.layout ?? null))
     } else if (format === 'pdf') {
-      const html = typeof payload?.text === 'string' ? payload.text : ''
-      if (!html.trim()) return { error: '缺少可打印的论文内容' }
-      await buildPdf(html, filePath, payload?.layout ?? null)
+      if (typeof payload?.pdfBase64 === 'string' && payload.pdfBase64.trim()) {
+        writeFileSync(filePath, Buffer.from(payload.pdfBase64, 'base64'))
+      } else {
+        const html = typeof payload?.text === 'string' ? payload.text : ''
+        if (!html.trim()) return { error: '缺少可打印的论文内容' }
+        await buildPdf(html, filePath, payload?.layout ?? null)
+      }
     } else if (format === 'tex') {
       const text = typeof payload?.text === 'string' ? payload.text : ''
       if (!text.trim()) return { error: '缺少可导出的 LaTeX 内容' }

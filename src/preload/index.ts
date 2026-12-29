@@ -61,6 +61,7 @@ import type {
 import type { ZoteroFindResult, ZoteroImportResult } from '../shared/zoteroTypes'
 import type { ExportRunRequest, ExportRunResult } from '../shared/exportTypes'
 import type { WritingExportRequest, WritingExportResult } from '../shared/writingTypes'
+import type { TypesetCompileRequest, TypesetCompileResult } from '../shared/typesetTypes'
 import type { JournalTemplateImportResult } from '../shared/journalLayout'
 import type {
   TermEntry,
@@ -646,6 +647,8 @@ const api = {
     ipcRenderer.invoke('writing:export', payload),
   writingImportLayoutTemplate: (): Promise<JournalTemplateImportResult> =>
     ipcRenderer.invoke('writing:import-layout-template'),
+  writingTypesetCompile: (payload: TypesetCompileRequest): Promise<TypesetCompileResult> =>
+    ipcRenderer.invoke('writing:typeset-compile', payload),
   zoteroFind: (): Promise<ZoteroFindResult> => ipcRenderer.invoke('zotero:find'),
   zoteroChoose: (): Promise<{ ok: boolean; path: string }> => ipcRenderer.invoke('zotero:choose'),
   zoteroRead: (dbPath: string): Promise<ZoteroImportResult> => ipcRenderer.invoke('zotero:read', dbPath),

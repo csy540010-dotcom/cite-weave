@@ -1,37 +1,40 @@
 /**
- * 排版工作室（Overleaf 风格：左侧源码 / 右侧编译预览）：
- * - 左侧源码以 LaTeX 子集展示论文，并按大纲（思维导图同源）生成章节，可直接在章节下填写内容；
- *   源码改动会实时解析回论文正文与标题等字段，并同步到右侧排版预览；
- * - 右侧按当前期刊/会议模板、引用样式与版式参数实时预览；
- * - 顶部可切换模板与引用样式、展开版式调整，并导出 Word / PDF / HTML / LaTeX。
+ * 排版工作室（Overleaf 风格：左侧源码 / 右侧真 PDF 预览）：
+ * - 双引擎：Typst（约 1 秒，即时预览、中文原生）/ Tectonic（自包含 XeTeX，官方期刊会议模板投稿 PDF）；
+ * - 左侧源码由大纲（思维导图同源）生成章节，CodeMirror 6 提供高亮、行号、补全与折叠；
+ * - 源码改动实时解析回写论文，章节标题增删同步回大纲与导图；
+ * - 顶部可切换引擎、模板与引用样式，导出 Word / PDF / HTML / LaTeX。
  */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import type { CitationStyleSummary } from '../../../shared/citationTypes'
 import type { WritingExportFormat } from '../../../shared/writingTypes'
+import type {
+  TypesetCompileResult,
+  TypesetEngine,
+  TypesetTemplateId
+} from '../../../shared/typesetTypes'
+import {
+  buildTypesetPreamble,
+  replaceTypesetPreamble,
+  TYPESET_TEMPLATES
+} from '../../../shared/typesetTemplates'
 import {
   normalizeLayoutSpec,
   resolveJournalLayout,
   type JournalLayoutSpec
 } from '../../../shared/journalLayout'
-import {
-  buildExportPaper,
-  buildPaperHtml,
-  prepareWritingExport,
-  type WritingExportPaperInput
-} from './paperExport'
-import {
-  buildPaperSource,
-  parsePaperSource,
-  type ParsedPaperSource
-} from './paperSource'
+import type { WritingExportPaperInput } from './paperExport'
+import { buildPaperSource, parsePaperSource, type ParsedPaperSource } from './paperSource'
+import { buildPaperTypst, buildTypstBibliography, parsePaperTypst } from './paperTypst'
 import type { WritingOutlineNode } from './writingStore'
 import type { JournalLayoutEntry } from './journalLayouts'
 import { styleOptionLabel } from './writingCitations'
+import LatexSourceEditor from './LatexSourceEditor'
+import PaperPdfPreview from './PaperPdfPreview'
 import './writing.css'
 
 type Props = {
   input: WritingExportPaperInput
-  /** 论文大纲（思维导图同源）；用于生成左侧章节骨架。 */
   outline: WritingOutlineNode[]
   styles: CitationStyleSummary[]
   citationStyleId: string
@@ -42,10 +45,14 @@ type Props = {
   onImportTemplate: () => Promise<string>
   onDeleteLayout: (id: string) => void
   onSaveLayout: (name: string, spec: JournalLayoutSpec) => void
-  /** 源码编辑后回写论文（标题、作者、摘要、关键词、正文）。 */
   onSourceApply: (draft: ParsedPaperSource) => void
   onClose: () => void
-  onExport: (format: WritingExportFormat, spec: JournalLayoutSpec, draft: ParsedPaperSource) => void
+  onExport: (
+    format: WritingExportFormat,
+    spec: JournalLayoutSpec,
+    draft: ParsedPaperSource,
+    pdfBase64?: string
+  ) => void
   exportBusy: WritingExportFormat | null
 }
 
@@ -55,6 +62,27 @@ const EXPORT_FORMATS: Array<{ format: WritingExportFormat; label: string }> = [
   { format: 'html', label: 'HTML' },
   { format: 'tex', label: 'LaTeX' }
 ]
+
+const ENGINE_KEY = 'citeweave.writing.typeset-engine.v1'
+const TEMPLATE_KEY = 'citeweave.writing.typeset-template.v1'
+
+function readStoredEngine(): TypesetEngine {
+  try {
+    return localStorage.getItem(ENGINE_KEY) === 'tectonic' ? 'tectonic' : 'typst'
+  } catch {
+    return 'typst'
+  }
+}
+
+function readStoredTemplate(): TypesetTemplateId {
+  try {
+    const raw = localStorage.getItem(TEMPLATE_KEY)
+    if (TYPESET_TEMPLATES.some((item) => item.id === raw)) return raw as TypesetTemplateId
+  } catch {
+    /* 忽略存储不可用 */
+  }
+  return 'default'
+}
 
 function twipsToMm(twips: number): number {
   return Math.round((twips / 1440) * 25.4)
@@ -68,6 +96,13 @@ function countOutlineNodes(nodes: WritingOutlineNode[]): number {
   let total = 0
   for (const node of nodes) total += 1 + countOutlineNodes(node.children || [])
   return total
+}
+
+function assetsFromMap(map: Record<string, { name?: string; src: string; alt: string }>) {
+  return Object.entries(map).map(([key, asset]) => ({
+    name: asset.name || key,
+    dataUrl: asset.src
+  }))
 }
 
 export default function TypesetStudio({
@@ -95,72 +130,111 @@ export default function TypesetStudio({
   const [draftSpec, setDraftSpec] = useState<JournalLayoutSpec>(() =>
     resolveJournalLayout(baseEntry?.spec ?? null)
   )
+  const [engine, setEngine] = useState<TypesetEngine>(readStoredEngine)
+  const [templateId, setTemplateId] = useState<TypesetTemplateId>(readStoredTemplate)
   const [initial] = useState(() => {
-    const built = buildPaperSource(input, outline || [], input.references || [])
+    const layout = resolveJournalLayout(baseEntry?.spec ?? null)
+    const te = readStoredEngine()
+    const tid = readStoredTemplate()
+    const refs = input.references || []
+    const built =
+      te === 'typst'
+        ? buildPaperTypst(input, outline || [], refs, layout, tid)
+        : buildPaperSource(input, outline || [], refs)
     return {
+      engine: te,
       ...built,
-      draft: parsePaperSource(built.text, {
-        images: built.images,
-        references: input.references || [],
-        citeKeys: built.citeKeys
-      })
+      draft:
+        te === 'typst'
+          ? parsePaperTypst(built.text, {
+              images: built.images,
+              references: refs,
+              citeKeys: built.citeKeys
+            })
+          : parsePaperSource(built.text, {
+              images: built.images,
+              references: refs,
+              citeKeys: built.citeKeys
+            })
     }
   })
   const [source, setSource] = useState(initial.text)
-  const [draft, setDraft] = useState<ParsedPaperSource>(initial.draft)
-  const [previewHtml, setPreviewHtml] = useState('')
+  const draftRef = useRef<ParsedPaperSource>(initial.draft)
+  const [compileResult, setCompileResult] = useState<TypesetCompileResult | null>(null)
+  const [compiling, setCompiling] = useState(true)
   const [notice, setNotice] = useState('')
   const [importing, setImporting] = useState(false)
-  const [rendering, setRendering] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [pageCount, setPageCount] = useState(0)
 
   const imagesRef = useRef(initial.images)
   const citeKeysRef = useRef(initial.citeKeys)
   const refsRef = useRef(input.references || [])
   refsRef.current = input.references || []
+  const engineRef = useRef(engine)
+  engineRef.current = engine
+  const templateRef = useRef(templateId)
+  templateRef.current = templateId
+  const specRef = useRef(draftSpec)
+  specRef.current = draftSpec
   const sourceRef = useRef(source)
   sourceRef.current = source
   const appliedSourceRef = useRef(initial.text)
   const onSourceApplyRef = useRef(onSourceApply)
   onSourceApplyRef.current = onSourceApply
+  const compileSeqRef = useRef(0)
   const outlineCount = useMemo(() => countOutlineNodes(outline || []), [outline])
+
+  const parseCurrent = (text: string, te: TypesetEngine): ParsedPaperSource =>
+    te === 'typst'
+      ? parsePaperTypst(text, {
+          images: imagesRef.current,
+          references: refsRef.current,
+          citeKeys: citeKeysRef.current
+        })
+      : parsePaperSource(text, {
+          images: imagesRef.current,
+          references: refsRef.current,
+          citeKeys: citeKeysRef.current
+        })
 
   /** 立即解析当前源码；若还有未回写的编辑，先回写，避免关闭 / 导出时丢掉最后几个字。 */
   const flushPendingSource = (): ParsedPaperSource => {
     const current = sourceRef.current
-    const parsed = parsePaperSource(current, {
-      images: imagesRef.current,
-      references: refsRef.current,
-      citeKeys: citeKeysRef.current
-    })
+    const parsed = parseCurrent(current, engineRef.current)
     if (current !== appliedSourceRef.current) {
       appliedSourceRef.current = current
-      setDraft(parsed)
+      draftRef.current = parsed
       onSourceApplyRef.current(parsed)
     }
     return parsed
   }
 
-  // 关闭工作室时兜底回写尚未解析的源码。
   useEffect(() => {
     return () => {
       const current = sourceRef.current
       if (current === appliedSourceRef.current) return
       appliedSourceRef.current = current
-      const parsed = parsePaperSource(current, {
-        images: imagesRef.current,
-        references: refsRef.current,
-        citeKeys: citeKeysRef.current
-      })
-      onSourceApplyRef.current(parsed)
+      onSourceApplyRef.current(parseCurrent(current, engineRef.current))
     }
   }, [])
 
-  // 切换模板时回到该模板的原始版式。
+  // 切换期刊版式预设时同步版式参数。
   useEffect(() => {
     setDraftSpec(resolveJournalLayout(baseEntry?.spec ?? null))
     setNotice('')
   }, [baseKey])
+
+  // 版式参数或模板变化时，只替换源码的导言区，保留用户正文。
+  useEffect(() => {
+    const preamble = buildTypesetPreamble(engine, templateId, draftSpec)
+    const next = replaceTypesetPreamble(engine, sourceRef.current, preamble)
+    if (next !== sourceRef.current) {
+      appliedSourceRef.current = next
+      setSource(next)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, templateId, draftSpec])
 
   // 左侧源码改动：防抖解析并回写论文。
   useEffect(() => {
@@ -168,58 +242,53 @@ export default function TypesetStudio({
     let alive = true
     const timer = window.setTimeout(() => {
       if (!alive) return
-      const parsed = parsePaperSource(source, {
-        images: imagesRef.current,
-        references: refsRef.current,
-        citeKeys: citeKeysRef.current
-      })
+      const parsed = parseCurrent(source, engine)
       appliedSourceRef.current = source
-      setDraft(parsed)
+      draftRef.current = parsed
       onSourceApplyRef.current(parsed)
     }, 320)
     return () => {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [source])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, engine])
 
-  // 草稿 / 版式 / 引用样式变化时刷新右侧编译预览。
+  // 源码 / 引擎 / 版式变化：调用真引擎编译出 PDF 预览。
   useEffect(() => {
     let alive = true
-    setRendering(true)
+    const seq = ++compileSeqRef.current
+    setCompiling(true)
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const paperInput: WritingExportPaperInput = {
-            ...draft,
-            references: refsRef.current,
-            citationStyleId,
-            citationLocale: input.citationLocale,
-            citationMarkerMode: input.citationMarkerMode
+          const payload = {
+            engine,
+            source,
+            assets: assetsFromMap(imagesRef.current),
+            bibliography: buildTypstBibliography(refsRef.current, citeKeysRef.current)
           }
-          const prepared = await prepareWritingExport(paperInput)
-          const exportPaper = buildExportPaper(paperInput, prepared)
-          const html = buildPaperHtml(exportPaper, draftSpec)
-          if (alive) setPreviewHtml(html)
-        } catch {
-          if (alive) setPreviewHtml('')
+          const result = await window.api.writingTypesetCompile(payload)
+          if (!alive || seq !== compileSeqRef.current || result.cancelled) return
+          setCompileResult(result)
+        } catch (error) {
+          if (alive && seq === compileSeqRef.current) {
+            setCompileResult({
+              diagnostics: [],
+              elapsedMs: 0,
+              error: error instanceof Error ? error.message : String(error)
+            })
+          }
         } finally {
-          if (alive) setRendering(false)
+          if (alive && seq === compileSeqRef.current) setCompiling(false)
         }
       })()
-    }, 180)
+    }, 450)
     return () => {
       alive = false
       window.clearTimeout(timer)
     }
-  }, [
-    draft,
-    draftSpec,
-    citationStyleId,
-    input.citationLocale,
-    input.citationMarkerMode,
-    input.references
-  ])
+  }, [source, engine, draftSpec, templateId, citationStyleId])
 
   const patchPage = (patch: Partial<JournalLayoutSpec['page']>): void => {
     setDraftSpec((previous) =>
@@ -237,6 +306,38 @@ export default function TypesetStudio({
 
   const bodyStyle = draftSpec.styles.body || {}
   const marginMm = twipsToMm(draftSpec.page.marginTopTwips)
+  const citeKeys = Object.values(citeKeysRef.current)
+
+  const changeEngine = (next: TypesetEngine): void => {
+    if (next === engine) return
+    const parsed = flushPendingSource()
+    const refs = refsRef.current
+    const built =
+      next === 'typst'
+        ? buildPaperTypst({ ...parsed, references: refs }, outline || [], refs, draftSpec, templateId)
+        : buildPaperSource({ ...parsed, references: refs }, outline || [], refs)
+    imagesRef.current = built.images
+    citeKeysRef.current = built.citeKeys
+    appliedSourceRef.current = built.text
+    setEngine(next)
+    setSource(built.text)
+    draftRef.current = parsed
+    try {
+      localStorage.setItem(ENGINE_KEY, next)
+    } catch {
+      /* 忽略存储不可用 */
+    }
+  }
+
+  const changeTemplate = (next: TypesetTemplateId): void => {
+    if (next === templateId) return
+    setTemplateId(next)
+    try {
+      localStorage.setItem(TEMPLATE_KEY, next)
+    } catch {
+      /* 忽略存储不可用 */
+    }
+  }
 
   const importTemplate = async (): Promise<void> => {
     if (importing) return
@@ -256,7 +357,12 @@ export default function TypesetStudio({
 
   const exportNow = (format: WritingExportFormat): void => {
     const parsedNow = flushPendingSource()
-    onExport(format, draftSpec, parsedNow)
+    onExport(
+      format,
+      draftSpec,
+      parsedNow,
+      format === 'pdf' ? compileResult?.pdf : undefined
+    )
   }
 
   const closeStudio = (): void => {
@@ -271,35 +377,39 @@ export default function TypesetStudio({
           ← 返回编辑
         </button>
         <strong className="cw-typeset-title">排版工作室</strong>
+        <div className="cw-typeset-engine" role="group" aria-label="排版引擎">
+          <button
+            type="button"
+            className={`cw-typeset-btn ${engine === 'typst' ? 'is-active' : ''}`}
+            data-typeset-engine="typst"
+            title="Typst：约 1 秒增量编译，中文原生，适合即时预览"
+            onClick={() => changeEngine('typst')}
+          >
+            Typst 预览
+          </button>
+          <button
+            type="button"
+            className={`cw-typeset-btn ${engine === 'tectonic' ? 'is-active' : ''}`}
+            data-typeset-engine="tectonic"
+            title="Tectonic：自包含 XeTeX，支持 IEEE / ACM 等官方 LaTeX 模板"
+            onClick={() => changeEngine('tectonic')}
+          >
+            LaTeX 投稿
+          </button>
+        </div>
         <select
           className="cw-typeset-select cw-typeset-top-select"
-          data-typeset-layout-select
+          data-typeset-template-select
           aria-label="期刊 / 会议模板"
           title="期刊 / 会议模板"
-          value={selectedLayoutId}
-          onChange={(event) => onSelectLayout(event.target.value)}
+          value={templateId}
+          onChange={(event) => changeTemplate(event.target.value as TypesetTemplateId)}
         >
-          <option value="">通用默认版式</option>
-          <optgroup label="内置预设">
-            {layouts
-              .filter((item) => item.source === 'builtin')
-              .map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-          </optgroup>
-          {layouts.some((item) => item.source !== 'builtin') && (
-            <optgroup label="我的模板">
-              {layouts
-                .filter((item) => item.source !== 'builtin')
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-            </optgroup>
-          )}
+          {TYPESET_TEMPLATES.map((item) => (
+            <option key={item.id} value={item.id} title={item.hint}>
+              {item.name}
+            </option>
+          ))}
         </select>
         <select
           className="cw-typeset-select cw-typeset-top-select"
@@ -309,9 +419,7 @@ export default function TypesetStudio({
           value={citationStyleId}
           onChange={(event) => onCitationStyleChange(event.target.value)}
         >
-          {styles.length === 0 && (
-            <option value={citationStyleId}>默认样式（GB/T 7714）</option>
-          )}
+          {styles.length === 0 && <option value={citationStyleId}>默认样式（GB/T 7714）</option>}
           {styles.map((style) => (
             <option key={style.id} value={style.id}>
               {styleOptionLabel(style)}
@@ -363,6 +471,22 @@ export default function TypesetStudio({
               </button>
             </div>
             <div className="cw-typeset-grid">
+              <label style={{ gridColumn: '1 / -1' }}>
+                <span>版式预设（含导入的 Word 模板）</span>
+                <select
+                  data-typeset-layout-select
+                  value={selectedLayoutId}
+                  onChange={(event) => onSelectLayout(event.target.value)}
+                >
+                  <option value="">通用默认版式</option>
+                  {layouts.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.source === 'builtin' ? '内置 · ' : '我的 · '}
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label>
                 <span>分栏</span>
                 <select
@@ -437,7 +561,7 @@ export default function TypesetStudio({
                 checked={draftSpec.page.lineNumbers}
                 onChange={(event) => patchPage({ lineNumbers: event.target.checked })}
               />
-              <span>显示行号</span>
+              <span>显示行号（LaTeX）</span>
             </label>
             <button
               type="button"
@@ -478,53 +602,36 @@ export default function TypesetStudio({
 
         <section className="cw-typeset-source" aria-label="论文源码">
           <div className="cw-typeset-pane-head">
-            <span className="cw-typeset-pane-title">源码</span>
+            <span className="cw-typeset-pane-title">
+              源码 · {engine === 'typst' ? 'Typst' : 'LaTeX'}
+            </span>
             <span className="cw-typeset-pane-meta" data-typeset-meta>
               {outlineCount > 0 ? `大纲联动 · ${outlineCount} 节` : '未设大纲 · 自由写作'}
             </span>
           </div>
-          <textarea
-            className="cw-typeset-editor"
-            data-typeset-source
+          <LatexSourceEditor
             value={source}
-            spellCheck={false}
-            aria-label="论文源码"
-            placeholder={'按大纲填写内容，例如：\n\\section{引言}\n研究背景与问题……'}
-            onChange={(event) => setSource(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Tab') return
-              event.preventDefault()
-              const el = event.currentTarget
-              const start = el.selectionStart ?? 0
-              const end = el.selectionEnd ?? 0
-              const next = `${source.slice(0, start)}  ${source.slice(end)}`
-              setSource(next)
-              window.requestAnimationFrame(() => {
-                el.selectionStart = start + 2
-                el.selectionEnd = start + 2
-              })
-            }}
+            engine={engine}
+            citeKeys={citeKeys}
+            onChange={setSource}
           />
         </section>
 
         <main className="cw-typeset-preview">
           <div className="cw-typeset-pane-head is-preview">
-            <span className="cw-typeset-pane-title">编译预览</span>
-            <span className="cw-typeset-pane-meta">{rendering ? '正在编译…' : '实时更新'}</span>
+            <span className="cw-typeset-pane-title">编译预览 · PDF</span>
+            <span className="cw-typeset-pane-meta">
+              {compiling ? '正在编译…' : `${engine === 'typst' ? 'Typst' : 'Tectonic'}${pageCount ? ` · ${pageCount} 页` : ''}`}
+            </span>
           </div>
-          <div className="cw-typeset-preview-stage">
-            {previewHtml ? (
-              <iframe
-                className="cw-typeset-frame"
-                data-typeset-preview
-                title="排版预览"
-                srcDoc={previewHtml}
-                sandbox=""
-              />
-            ) : (
-              <div className="cw-typeset-empty">{rendering ? '正在生成预览…' : '暂无预览'}</div>
-            )}
-          </div>
+          <PaperPdfPreview
+            pdfBase64={compileResult?.pdf}
+            diagnostics={compileResult?.diagnostics}
+            error={compileResult?.error}
+            elapsedMs={compileResult?.elapsedMs}
+            rendering={compiling}
+            onStats={setPageCount}
+          />
         </main>
       </div>
     </div>

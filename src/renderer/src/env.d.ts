@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { TypesetCompileRequest, TypesetCompileResult } from '../../shared/typesetTypes'
 import type {
   BuiltinCapability,
   InstalledPlugin,
@@ -565,6 +566,7 @@ declare global {
       exportReveal: (target: string) => Promise<{ ok: boolean; error?: string }>
       writingExport: (payload: WritingExportRequest) => Promise<WritingExportResult>
       writingImportLayoutTemplate: () => Promise<JournalTemplateImportResult>
+      writingTypesetCompile: (payload: TypesetCompileRequest) => Promise<TypesetCompileResult>
       zoteroFind: () => Promise<ZoteroFindResult>
       zoteroChoose: () => Promise<{ ok: boolean; path: string }>
       zoteroRead: (dbPath: string) => Promise<ZoteroImportResult>

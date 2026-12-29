@@ -54,6 +54,8 @@ export type WritingExportRequest = {
   layout?: JournalLayoutSpec | null
   /** LaTeX 导出伴随的图片资源（主进程写入 <文件名>_assets 目录）。 */
   assets?: Array<{ name: string; dataUrl: string }>
+  /** 排版工作室真引擎编译出的 PDF base64；存在时直接保存，不再经 HTML 打印。 */
+  pdfBase64?: string
 }
 
 export type WritingExportResult = {

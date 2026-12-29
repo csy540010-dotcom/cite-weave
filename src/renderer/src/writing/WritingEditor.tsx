@@ -539,7 +539,8 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const doExport = async (
     format: WritingExportFormat,
     layoutSpec?: JournalLayoutSpec | null,
-    sourceDraft?: ParsedPaperSource | null
+    sourceDraft?: ParsedPaperSource | null,
+    pdfBase64?: string
   ): Promise<void> => {
     flushSave()
     setExportBusy(format)
@@ -572,7 +573,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           citationMarkerMode: citationConfig.markerMode
         },
         format,
-        { layout: layoutSpec ?? null }
+        { layout: layoutSpec ?? null, ...(pdfBase64 ? { pdfBase64 } : {}) }
       )
     } catch (error) {
       result = { error: error instanceof Error ? error.message : String(error) }
@@ -1199,7 +1200,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           onSaveLayout={saveCustomLayout}
           onSourceApply={applySourceDraft}
           onClose={() => setTypesetOpen(false)}
-          onExport={(format, spec, draft) => void doExport(format, spec, draft)}
+          onExport={(format, spec, draft, pdfBase64) => void doExport(format, spec, draft, pdfBase64)}
           exportBusy={exportBusy}
         />
       )}

@@ -7,6 +7,8 @@
 import type { WritingBlock, WritingRun } from '../../../shared/writingTypes'
 
 export type ImageAsset = {
+  /** 写入编译工作目录时的文件名（含扩展名）。 */
+  name?: string
   src: string
   alt: string
   width?: number
@@ -29,6 +31,8 @@ export type LatexBlockOptions = LatexInlineOptions & {
   onImage?: (asset: ImageAsset) => string
   /** cite：输出 \cite{key}（源码编辑用）；text：按已排版文本输出（.tex 导出用，避免未定义引用键）。 */
   renderCitations?: 'cite' | 'text'
+  /** 标题使用 \section* 不自动编号（大纲文本已自带编号时避免重复）。 */
+  sectionStar?: boolean
 }
 
 export function escapeLatex(value: string): string {
@@ -132,7 +136,7 @@ export function blocksToLatex(blocks: WritingBlock[], options: LatexBlockOptions
         const cmds = ['', 'section', 'subsection', 'subsubsection', 'paragraph'] as const
         const cmd = cmds[Math.min(4, Math.max(1, block.level))]
         const text = runsToLatex(block.runs, options)
-        if (text.trim()) chunks.push(`\\${cmd}{${text}}`)
+        if (text.trim()) chunks.push(`\\${cmd}${options.sectionStar ? '*' : ''}{${text}}`)
         break
       }
       case 'paragraph': {

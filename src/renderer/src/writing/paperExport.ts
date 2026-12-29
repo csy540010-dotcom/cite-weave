@@ -686,6 +686,8 @@ export const WRITING_EXPORT_OPTIONS: Array<{ format: WritingExportFormat; label:
 export type WritingExportOptions = {
   /** 期刊排版模板；不传按默认通用版式导出。 */
   layout?: JournalLayoutSpec | null
+  /** 排版工作室真引擎编译出的 PDF base64。 */
+  pdfBase64?: string
 }
 
 export async function exportWritingPaper(
@@ -707,7 +709,8 @@ export async function exportWritingPaper(
     ...(layout ? { layout } : {}),
     ...(format === 'pdf' || format === 'html' ? { text: buildPaperHtml(exportPaper, layout) } : {}),
     ...(format === 'markdown' ? { text: buildPaperMarkdown(exportPaper) } : {}),
-    ...(latex ? { text: latex.text, ...(latex.assets.length ? { assets: latex.assets } : {}) } : {})
+    ...(latex ? { text: latex.text, ...(latex.assets.length ? { assets: latex.assets } : {}) } : {}),
+    ...(format === 'pdf' && options.pdfBase64 ? { pdfBase64: options.pdfBase64 } : {})
   }
   try {
     return await window.api.writingExport(payload)

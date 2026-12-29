@@ -66,6 +66,7 @@ import { registerLinkImportHandlers } from './clipping/linkImportService'
 import { registerLinkReaderHandlers } from './clipping/linkReaderService'
 import { registerExportHandlers } from './export/exportService'
 import { registerWritingHandlers } from './writing/writingExportService'
+import { registerTypesetHandlers } from './writing/typesetEngine'
 import { registerZoteroImportHandlers } from './zotero/zoteroImportService'
 import { registerTerminologyHandlers } from './terminology/terminologyService'
 import { registerLauncherHandlers } from './launcher/desktopLauncher'
@@ -655,6 +656,7 @@ app.whenReady().then(() => {
   registerLinkReaderHandlers()
   registerExportHandlers()
   registerWritingHandlers()
+  registerTypesetHandlers()
   registerZoteroImportHandlers()
   registerTerminologyHandlers()
   registerLauncherHandlers()

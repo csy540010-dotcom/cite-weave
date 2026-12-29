@@ -41,7 +41,7 @@ export type PaperSourceContext = {
   citeKeys?: Record<string, string>
 }
 
-function normalizeHeading(value: string): string {
+export function normalizeHeading(value: string): string {
   return String(value || '')
     .replace(/\s+/g, '')
     .replace(/[：:。.、,，;；]/g, '')
@@ -57,7 +57,7 @@ function headingText(block: WritingBlock): string {
  * 大纲决定章节顺序与层级；已有正文中标题相同的章节内容会被搬到对应大纲节点下，
  * 不在大纲里的内容保留在文末，避免编辑源码时意外丢内容。
  */
-function mergeOutlineBlocks(blocks: WritingBlock[], outline: WritingOutlineNode[]): WritingBlock[] {
+export function mergeOutlineBlocks(blocks: WritingBlock[], outline: WritingOutlineNode[]): WritingBlock[] {
   if (!outline || outline.length === 0) return blocks
   const preamble: WritingBlock[] = []
   type Section = { block: WritingBlock; body: WritingBlock[] }
@@ -124,12 +124,14 @@ export function buildPaperSource(
   let imageSeq = 0
   const blocks = mergeOutlineBlocks(paperToBlocks(input.content || ''), outline || [])
   const body = blocksToLatex(blocks, {
+    sectionStar: true,
     citeKeys,
     onImage: (asset: ImageAsset) => {
       imageSeq += 1
-      const key = `img${imageSeq}`
-      images[key] = asset
-      return `\\includegraphics[width=0.8\\linewidth]{${key}}`
+      const ext = /^data:image\/([a-z0-9.+-]+);/i.exec(asset.src || '')?.[1]
+      const name = `img${imageSeq}.${ext === 'jpeg' ? 'jpg' : ext || 'png'}`
+      images[name] = { ...asset, name }
+      return `\\includegraphics[width=0.8\\linewidth]{${name}}`
     }
   })
   const chunks: string[] = []
@@ -141,6 +143,8 @@ export function buildPaperSource(
   chunks.push(`\\title{${escapeLatex(title)}}`)
   if (authors) chunks.push(`\\author{${escapeLatex(authors)}}`)
   if (affiliation) chunks.push(`\\affiliation{${escapeLatex(affiliation)}}`)
+  chunks.push('\\begin{document}')
+  chunks.push('\\maketitle')
   if (abstract) {
     const paragraphs = abstract
       .split(/\n+/)
@@ -154,6 +158,11 @@ export function buildPaperSource(
     chunks.push(`\\keywords{${keywords.map((item) => escapeLatex(item)).join('；')}}`)
   }
   if (body.trim()) chunks.push(body.trim())
+  if (references.length) {
+    chunks.push('\\bibliographystyle{plain}')
+    chunks.push('\\bibliography{refs}')
+  }
+  chunks.push('\\end{document}')
   return { text: `${chunks.join('\n\n')}\n`, images, citeKeys }
 }
 
@@ -435,6 +444,10 @@ export function parsePaperSource(source: string, context: PaperSourceContext = {
         i += 1
         continue
       }
+      if (options.top && /^\\(?:bibliographystyle|bibliography)(?![a-zA-Z])/.test(line)) {
+        i += 1
+        continue
+      }
 
       if (options.top) {
         const fm = /^\\(title|author|affiliation|keywords)(?![a-zA-Z])/.exec(line)
@@ -486,6 +499,9 @@ export function parsePaperSource(source: string, context: PaperSourceContext = {
             const tag = env === 'enumerate' ? 'ol' : 'ul'
             parts.push(`<${tag}>${items.map((item) => `<li>${item}</li>`).join('')}</${tag}>`)
           }
+        } else if (env === 'document') {
+          const inner = parseBlocks(res.inner, { top: true, align: options.align })
+          if (inner.trim()) parts.push(inner)
         } else if (env === 'quote') {
           const inner = parseBlocks(res.inner, { top: false, align: options.align })
           if (inner.trim()) parts.push(`<blockquote>${inner}</blockquote>`)
