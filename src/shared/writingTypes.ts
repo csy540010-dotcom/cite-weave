@@ -1,7 +1,7 @@
 /** 写作导出：渲染层把论文结构化为区块树，主进程负责选择保存位置并生成 Word / PDF / Markdown / HTML。 */
 import type { JournalLayoutSpec } from './journalLayout'
 
-export type WritingExportFormat = 'docx' | 'pdf' | 'html' | 'markdown'
+export type WritingExportFormat = 'docx' | 'pdf' | 'html' | 'markdown' | 'tex'
 
 export type WritingAlign = 'left' | 'center' | 'right' | 'justify'
 
@@ -52,6 +52,8 @@ export type WritingExportRequest = {
   text?: string
   /** 期刊排版模板（不传则按默认通用版式导出）。 */
   layout?: JournalLayoutSpec | null
+  /** LaTeX 导出伴随的图片资源（主进程写入 <文件名>_assets 目录）。 */
+  assets?: Array<{ name: string; dataUrl: string }>
 }
 
 export type WritingExportResult = {

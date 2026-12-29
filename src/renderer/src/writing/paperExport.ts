@@ -17,6 +17,7 @@ import {
 } from '../../../shared/journalLayout'
 import type { CitationMarkerMode } from '../../../shared/citationTypes'
 import { formatReference, type WritingPaper, type WritingReference } from './writingStore'
+import { buildPaperLatex } from './paperLatex'
 import {
   applyCitationMarkers,
   formatWritingCitations,
@@ -678,7 +679,8 @@ export const WRITING_EXPORT_OPTIONS: Array<{ format: WritingExportFormat; label:
   { format: 'docx', label: 'Word 文档 (.docx)', hint: '可继续在 Word / WPS 中编辑' },
   { format: 'pdf', label: 'PDF 文档 (.pdf)', hint: 'A4 打印版式，适合直接分享' },
   { format: 'markdown', label: 'Markdown (.md)', hint: '纯文本，便于版本管理与复用' },
-  { format: 'html', label: 'HTML 网页 (.html)', hint: '自带排版的独立网页' }
+  { format: 'html', label: 'HTML 网页 (.html)', hint: '自带排版的独立网页' },
+  { format: 'tex', label: 'LaTeX 文档 (.tex)', hint: '可用 XeLaTeX 编译，或上传 Overleaf 使用' }
 ]
 
 export type WritingExportOptions = {
@@ -695,13 +697,17 @@ export async function exportWritingPaper(
   const exportPaper = buildExportPaper(paper, prepared)
   const titleStem = (exportPaper.title || '未命名论文').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)
   const layout = options.layout ?? null
+  const latex = format === 'tex' ? buildPaperLatex(exportPaper, layout) : null
+  const extension =
+    format === 'docx' ? 'docx' : format === 'pdf' ? 'pdf' : format === 'markdown' ? 'md' : format === 'html' ? 'html' : 'tex'
   const payload = {
     format,
-    fileName: `${titleStem}.${format === 'docx' ? 'docx' : format === 'pdf' ? 'pdf' : format === 'markdown' ? 'md' : 'html'}`,
+    fileName: `${titleStem}.${extension}`,
     paper: exportPaper,
     ...(layout ? { layout } : {}),
     ...(format === 'pdf' || format === 'html' ? { text: buildPaperHtml(exportPaper, layout) } : {}),
-    ...(format === 'markdown' ? { text: buildPaperMarkdown(exportPaper) } : {})
+    ...(format === 'markdown' ? { text: buildPaperMarkdown(exportPaper) } : {}),
+    ...(latex ? { text: latex.text, ...(latex.assets.length ? { assets: latex.assets } : {}) } : {})
   }
   try {
     return await window.api.writingExport(payload)

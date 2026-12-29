@@ -6,10 +6,10 @@
  * - Markdown / HTML：渲染层生成好文本，这里只负责选路径落盘。
  */
 import { BrowserWindow, dialog, ipcMain } from 'electron'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import type {
   WritingBlock,
@@ -781,7 +781,8 @@ const FORMAT_META: Record<
   docx: { ext: 'docx', filterName: 'Word 文档' },
   pdf: { ext: 'pdf', filterName: 'PDF 文档' },
   markdown: { ext: 'md', filterName: 'Markdown 文档' },
-  html: { ext: 'html', filterName: 'HTML 网页' }
+  html: { ext: 'html', filterName: 'HTML 网页' },
+  tex: { ext: 'tex', filterName: 'LaTeX 文档' }
 }
 
 export async function runWritingExport(
@@ -817,6 +818,31 @@ export async function runWritingExport(
       const html = typeof payload?.text === 'string' ? payload.text : ''
       if (!html.trim()) return { error: '缺少可打印的论文内容' }
       await buildPdf(html, filePath, payload?.layout ?? null)
+    } else if (format === 'tex') {
+      const text = typeof payload?.text === 'string' ? payload.text : ''
+      if (!text.trim()) return { error: '缺少可导出的 LaTeX 内容' }
+      const stem = basename(filePath, extname(filePath))
+      const assets = Array.isArray(payload?.assets) ? payload.assets : []
+      let assetDirName = ''
+      if (assets.length) {
+        assetDirName = `${stem}_assets`
+        const assetDir = join(dirname(filePath), assetDirName)
+        mkdirSync(assetDir, { recursive: true })
+        for (const asset of assets) {
+          if (!asset || typeof asset.dataUrl !== 'string') continue
+          const match = /^data:image\/[a-z0-9.+-]+;base64,(.+)$/is.exec(asset.dataUrl)
+          if (!match) continue
+          const safeName = basename(String(asset.name || '')).replace(/[^a-zA-Z0-9._-]/g, '_')
+          if (!safeName) continue
+          try {
+            writeFileSync(join(assetDir, safeName), Buffer.from(match[1].replace(/\s+/g, ''), 'base64'))
+          } catch {
+            /* 单张图片写入失败不阻断 .tex 导出 */
+          }
+        }
+      }
+      const finalText = assetDirName ? text.replace(/cw-assets\//g, `${assetDirName}/`) : text
+      writeFileSync(filePath, finalText, 'utf8')
     } else {
       const text = typeof payload?.text === 'string' ? payload.text : ''
       writeFileSync(filePath, format === 'html' ? text : `\uFEFF${text}`, 'utf8')

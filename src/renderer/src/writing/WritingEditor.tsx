@@ -34,6 +34,7 @@ import {
   templateFromPaper
 } from './writingTemplates'
 import { exportWritingPaper } from './paperExport'
+import { outlineFromContent, type ParsedPaperSource } from './paperSource'
 import {
   getSelectedJournalLayoutId,
   importJournalDocxTemplate,
@@ -154,6 +155,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   )
   const [citationStyles, setCitationStyles] = useState<CitationStyleSummary[]>([])
   const [cslResult, setCslResult] = useState<CitationFormatResult | null>(null)
+  const [citationNonce, setCitationNonce] = useState(0)
   const hasExplicitCitationStyle = useRef(Boolean(paper.citationStyleId))
 
   // AI 面板
@@ -171,6 +173,8 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const editorHandle = useRef<RichTextEditorHandle | null>(null)
   const contentRef = useRef(content)
   contentRef.current = content
+  const outlineRef = useRef(outline)
+  outlineRef.current = outline
   const selectionTextRef = useRef('')
   /** Word 风格顶部功能区宿主：RichTextEditor 的格式工具条通过 portal 渲染到这里。 */
   const [ribbonHost, setRibbonHost] = useState<HTMLDivElement | null>(null)
@@ -316,7 +320,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
       alive = false
       window.clearTimeout(timer)
     }
-  }, [citationSig, references, citationConfig, scheduleSave])
+  }, [citationSig, references, citationConfig, citationNonce, scheduleSave])
 
   const referenceEntries = useMemo(
     () => referenceDisplayEntries(references, cslResult),
@@ -345,6 +349,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   }
 
   const updateOutline = (next: WritingOutlineNode[]): void => {
+    outlineRef.current = next
     setOutline(next)
     scheduleSave({ outline: next })
   }
@@ -352,6 +357,42 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const writeOutlineToBody = (html: string): void => {
     editorHandle.current?.focusEnd()
     editorHandle.current?.insertHtml(html)
+  }
+
+  /** 排版工作室左侧源码改动后，实时回写论文并触发引用角标重排。 */
+  const applySourceDraft = useCallback(
+    (draft: ParsedPaperSource): void => {
+      setTitle(draft.title)
+      setAuthors(draft.authors)
+      setAffiliation(draft.affiliation)
+      setAbstract(draft.abstract)
+      setKeywordsInput(displayKeywordsInput(draft.keywords))
+      setContent(draft.content)
+      contentRef.current = draft.content
+      setCitationNonce((value) => value + 1)
+      // 源码里的章节标题即大纲 / 思维导图：标题被改名或增删时同步回大纲。
+      const nextOutline = outlineFromContent(draft.content, outlineRef.current)
+      const outlineChanged = JSON.stringify(nextOutline) !== JSON.stringify(outlineRef.current)
+      if (outlineChanged) {
+        outlineRef.current = nextOutline
+        setOutline(nextOutline)
+      }
+      scheduleSave({
+        title: draft.title,
+        authors: draft.authors,
+        affiliation: draft.affiliation,
+        abstract: draft.abstract,
+        keywords: draft.keywords,
+        content: sanitizeForPaper(draft.content),
+        ...(outlineChanged ? { outline: nextOutline } : {})
+      })
+    },
+    [scheduleSave]
+  )
+
+  const openTypesetStudio = (): void => {
+    flushSave()
+    setTypesetOpen(true)
   }
 
   const openTemplateDialog = (): void => {
@@ -497,21 +538,34 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
 
   const doExport = async (
     format: WritingExportFormat,
-    layoutSpec?: JournalLayoutSpec | null
+    layoutSpec?: JournalLayoutSpec | null,
+    sourceDraft?: ParsedPaperSource | null
   ): Promise<void> => {
     flushSave()
     setExportBusy(format)
     setExportNotice(null)
     let result: WritingExportResult = {}
     try {
+      const sourceFields = sourceDraft
+        ? {
+            title: sourceDraft.title,
+            authors: sourceDraft.authors,
+            affiliation: sourceDraft.affiliation,
+            abstract: sourceDraft.abstract,
+            keywords: sourceDraft.keywords,
+            content: sourceDraft.content
+          }
+        : {
+            title,
+            authors,
+            affiliation,
+            abstract,
+            keywords: parseKeywordsInput(keywordsInput),
+            content
+          }
       result = await exportWritingPaper(
         {
-          title,
-          authors,
-          affiliation,
-          abstract,
-          keywords: parseKeywordsInput(keywordsInput),
-          content,
+          ...sourceFields,
           references,
           citationStyleId: citationConfig.styleId,
           citationLocale: citationConfig.locale,
@@ -769,6 +823,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
             onChangeOutline={updateOutline}
             onToggleCollapse={() => setNavCollapsed((value) => !value)}
             onWriteOutline={writeOutlineToBody}
+            onCompose={openTypesetStudio}
           />
           <div className="cw-writer-main">
           <div className="cw-writer-scroll">
@@ -1132,6 +1187,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
       {typesetOpen && (
         <TypesetStudio
           input={typesetInput}
+          outline={outline}
           styles={citationStyles}
           citationStyleId={citationConfig.styleId}
           onCitationStyleChange={(styleId) => updateCitationStyle({ styleId })}
@@ -1141,8 +1197,9 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           onImportTemplate={importTypesetTemplate}
           onDeleteLayout={deleteSelectedLayout}
           onSaveLayout={saveCustomLayout}
+          onSourceApply={applySourceDraft}
           onClose={() => setTypesetOpen(false)}
-          onExport={(format, spec) => void doExport(format, spec)}
+          onExport={(format, spec, draft) => void doExport(format, spec, draft)}
           exportBusy={exportBusy}
         />
       )}

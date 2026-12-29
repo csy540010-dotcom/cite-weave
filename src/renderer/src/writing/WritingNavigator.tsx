@@ -18,6 +18,8 @@ type Props = {
   onToggleCollapse: () => void
   /** 把大纲转成正文标题 HTML 插入编辑器（由编辑器实现）。 */
   onWriteOutline: (html: string) => void
+  /** 打开排版工作室，按大纲/导图逐节填写正文（左侧源码、右侧排版预览）。 */
+  onCompose?: () => void
 }
 
 type FlatHeading = { level: number; text: string }
@@ -211,7 +213,8 @@ export default function WritingNavigator({
   collapsed,
   onChangeOutline,
   onToggleCollapse,
-  onWriteOutline
+  onWriteOutline,
+  onCompose
 }: Props) {
   const [tab, setTab] = useState<NavTab>('toc')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -440,6 +443,17 @@ export default function WritingNavigator({
             <button type="button" className="cw-writer-nav-btn" data-outline-action="from-doc" title="用正文里的 H1–H4 标题生成大纲" onClick={outlineFromDocument}>
               从正文生成
             </button>
+            {onCompose && (
+              <button
+                type="button"
+                className="cw-writer-nav-btn"
+                data-outline-action="compose"
+                title="打开排版工作室：左侧按大纲逐节填写，右侧实时排版预览"
+                onClick={onCompose}
+              >
+                按大纲填写
+              </button>
+            )}
             <button type="button" className="cw-writer-nav-btn" data-outline-action="write" title="把大纲作为标题插入正文末尾" onClick={writeOutline}>
               写入正文
             </button>
@@ -498,6 +512,17 @@ export default function WritingNavigator({
             <button type="button" className="cw-writer-nav-btn" data-mindmap-action="from-doc" onClick={outlineFromDocument}>
               从正文生成
             </button>
+            {onCompose && (
+              <button
+                type="button"
+                className="cw-writer-nav-btn"
+                data-mindmap-action="compose"
+                title="打开排版工作室：按思维导图逐节填写，右侧实时排版预览"
+                onClick={onCompose}
+              >
+                按导图填写
+              </button>
+            )}
             <button type="button" className="cw-writer-nav-btn" data-mindmap-action="write" onClick={writeOutline}>
               写入正文
             </button>
