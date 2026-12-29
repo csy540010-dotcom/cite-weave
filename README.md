@@ -10,18 +10,19 @@
 - AI 知识助手
 - 开放插件生态
 ## 正在开发中
-## 当前阶段：项目初始化完成。
-## 安卓版（`android-app/`）
 
-手机端是「收 · 读 · 连 · 聊」的轻量版：文献与文章库、阅读、笔记、关联、社区，以及与电脑互相接力。
-引用、写作、插件三项留在桌面端，不打包、入口也不出现。
+当前为 **v1.0.0 首个公开测试版（Windows x64）**：学术写作模块仍在持续完善；安卓端与 macOS 版暂未发布。
 
-- 技术栈：React Native + Expo（SDK 58）+ TypeScript，界面用 `react-native-web` 在浏览器里就能迭代。
-- 界面规格见 `design/android-app-ui.html`（十四个界面）与 `design/android-bottom-nav.html`（底部栏组件规格）。
-- 当前已落地：一级界面底部栏（5 Tab / 四态 / 角标 / 按压反馈）、五个一级页壳、文献信息与阅读器两个栈式页。
-- PDF 在手机上按「页面 / 重排 / 对照」三种排版态呈现；重排由电脑端执行，手机派单并接收结果。
-- **已可出真机包**：`android-app/builds/CiteWeave-1.0.0-arm64-v8a-release.apk`（arm64-v8a，内嵌 JS bundle，装上即用不连 Metro）；`android-app/builds/CiteWeave-1.0.0-arm64-v8a-x86_64-release.apk`（双 ABI，可装 Android 模拟器）。已在 Windows 上用 Android 14 x86_64 模拟器冷启动验证，并修掉 edge-to-edge 状态栏/手势条遮挡。本机构建环境、Windows 上出包与模拟器运行踩过的坑见 `android-app/README.md`。
-- 详见 `android-app/README.md`。
+## 下载安装（Windows x64）
+
+前往 [GitHub Releases](https://github.com/csy540010-dotcom/cite-weave/releases/latest) 下载：
+
+- `cite-weave-1.0.0-setup.exe`（约 371 MB；安装后约占 1.3 GB 磁盘空间）
+- 系统要求：Windows 10 / 11 x64
+- SHA-256（v1.0.0）：`15f1ba02aff67dab91b4deafc66d0b9b33f9c959be2e9935826647407af540f9`
+- 当前安装包**未做代码签名**，首次运行 Windows SmartScreen 会提示「未知发布者」，
+  点「更多信息 → 仍要运行」即可；请只从本仓库 Release 下载并核对上面的 SHA-256。
+- 全文翻译所需版式/字体模型不随包分发，首次使用时会按需下载；AI 功能需在「设置 → AI」中配置自己的模型接口。
 
 ## 当前的开发方向：PDF阅读功能
 ## 引用工作台（与 Word / WPS 双向联用）
