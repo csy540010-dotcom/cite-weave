@@ -10,7 +10,6 @@ import './settings.css'
 import type { ExternalAgentRuntimeInfo, MineruConfig } from '../../../shared/aiTypes'
 import type { AgentSettings, AgentSetupInfo } from '../../../shared/agentTypes'
 import { AI_CONFIG_CHANGED_EVENT } from '../ai/aiChatStore'
-import { SUPPORT_LINKS } from './support'
 
 export type SettingsPageProps = {
   title?: string
@@ -1826,48 +1825,6 @@ function AboutContent() {
           <span>开源许可</span>
         </button>
         {licenseOpen && <LicenseContent />}
-      </div>
-
-      <div className="settings-support">
-        <div className="settings-support-head">
-          <span className="settings-support-title">支持作者</span>
-          <span className="settings-support-tag">自愿赞赏</span>
-        </div>
-        <p className="settings-support-desc">
-          Cite Weave 免费开源，赞赏完全自愿：不会解锁任何功能，也不影响已有功能与后续更新。
-          如果它帮到了你的科研工作，欢迎请作者喝杯咖啡。
-        </p>
-        <div className="settings-support-actions">
-          <button
-            type="button"
-            className="settings-support-btn is-primary"
-            onClick={() => {
-              void window.api.openExternalUrl?.(SUPPORT_LINKS.afdian)
-            }}
-          >
-            <span>爱发电</span>
-            <span className="settings-support-btn-sub">国内</span>
-          </button>
-          <button
-            type="button"
-            className="settings-support-btn"
-            onClick={() => {
-              void window.api.openExternalUrl?.(SUPPORT_LINKS.githubSponsors)
-            }}
-          >
-            <span>GitHub Sponsors</span>
-            <span className="settings-support-btn-sub">海外</span>
-          </button>
-        </div>
-        <button
-          type="button"
-          className="settings-support-link"
-          onClick={() => {
-            void window.api.openExternalUrl?.(SUPPORT_LINKS.repository)
-          }}
-        >
-          github.com/csy540010-dotcom/cite-weave
-        </button>
       </div>
 
     </div>

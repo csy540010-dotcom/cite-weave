@@ -20,7 +20,7 @@
 - 界面规格见 `design/android-app-ui.html`（十四个界面）与 `design/android-bottom-nav.html`（底部栏组件规格）。
 - 当前已落地：一级界面底部栏（5 Tab / 四态 / 角标 / 按压反馈）、五个一级页壳、文献信息与阅读器两个栈式页。
 - PDF 在手机上按「页面 / 重排 / 对照」三种排版态呈现；重排由电脑端执行，手机派单并接收结果。
-- **已可出真机包**：`android-app/builds/CiteWeave-1.0.0-arm64-v8a-release.apk`（arm64-v8a，内嵌 JS bundle，装上即用不连 Metro）。本机构建环境与 Windows 上出包踩过的两个坑见 `android-app/README.md`。
+- **已可出真机包**：`android-app/builds/CiteWeave-1.0.0-arm64-v8a-release.apk`（arm64-v8a，内嵌 JS bundle，装上即用不连 Metro）；`android-app/builds/CiteWeave-1.0.0-arm64-v8a-x86_64-release.apk`（双 ABI，可装 Android 模拟器）。已在 Windows 上用 Android 14 x86_64 模拟器冷启动验证，并修掉 edge-to-edge 状态栏/手势条遮挡。本机构建环境、Windows 上出包与模拟器运行踩过的坑见 `android-app/README.md`。
 - 详见 `android-app/README.md`。
 
 ## 当前的开发方向：PDF阅读功能
@@ -114,13 +114,8 @@ Cite Weave 坚持**免费开源、透明致谢、自愿赞助、尊重上游作�
 
 赞助页文案与开源致谢页文案见 [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md)。
 
-**赞赏入口（完全自愿，不提供任何回报）**
-
-- 国内：[爱发电](https://ifdian.net/a/citeweave)
-- 海外：[GitHub Sponsors](https://github.com/sponsors/csy540010-dotcom)
-
-应用内也可在「设置 → 关于 → 支持作者」找到同样两个入口。赞赏不是购买，不构成任何服务合同；
-它不会改变软件功能、界面或授权（本软件始终以 AGPL-3.0-or-later 发布）。
+目前项目暂未开放赞赏入口；未来若开放，只会在本页与仓库说明中公布，且仍然完全不改变任何功能。
+赞赏不是购买，不构成任何服务合同；无论是否赞赏，本软件始终以 AGPL-3.0-or-later 发布。
 
 > 主仓库：<https://github.com/csy540010-dotcom/cite-weave>（也用于反馈问题与查看更新）
 
