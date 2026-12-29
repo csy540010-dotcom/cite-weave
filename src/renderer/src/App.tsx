@@ -4422,7 +4422,11 @@ function App() {
       <LibraryDetail
         record={detailRecord}
         favorite={detailFavorite}
-        onClose={() => setLibraryDetail(null)}
+        onClose={() => {
+          // 点 × 是关闭整条信息栏：清空选中并收起侧栏，不能只清空选中后留下「尚未选择文献」空态。
+          setLibraryDetail(null)
+          setRightSidebarOpen(false)
+        }}
         onUpdate={(patch) => libraryUpdate(detailRecord.id, patch)}
         onToggleFavorite={toggleDetailFavorite}
         onOpenAttachment={(ref, page) => {
