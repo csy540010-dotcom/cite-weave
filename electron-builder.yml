@@ -34,7 +34,26 @@ asarUnpack:
   - node_modules/@napi-rs/canvas/**
 win:
   executableName: cite-weave
+# Microsoft Store MSIX 提交用配置：身份值来自 Partner Center「产品标识」。
+# 只有显式执行 `--win appx` 时才会生成 MSIX，不影响常规 NSIS 安装包与默认 win 目标。
+appx:
+  identityName: 34996516.CiteWeave
+  publisher: CN=530011F3-1E2B-487F-B734-1CB368A1352D
+  publisherDisplayName: 句子
+  applicationId: CiteWeave
+  displayName: Cite Weave
+  backgroundColor: '#F5EEDD'
+  languages:
+    - zh-CN
+    - en-US
+  capabilities:
+    - runFullTrust
+    - internetClient
+  artifactName: cite-weave-${version}.appx
 nsis:
+  # 关闭一键静默安装，改为向导式安装并允许用户选择安装路径
+  oneClick: false
+  allowToChangeInstallationDirectory: true
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
