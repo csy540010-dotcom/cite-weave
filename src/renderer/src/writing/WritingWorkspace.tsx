@@ -13,6 +13,7 @@ import {
   type WritingPaper
 } from './writingStore'
 import { exportWritingPaper } from './paperExport'
+import { getSelectedJournalLayout } from './journalLayouts'
 import {
   listBuiltinTemplates,
   loadWritingTemplates,
@@ -184,7 +185,9 @@ export default function WritingWorkspace({
   const exportWord = async (paper: WritingPaper): Promise<void> => {
     setExportBusy(true)
     setExportNotice(null)
-    const result = await exportWritingPaper(paper, 'docx')
+    const result = await exportWritingPaper(paper, 'docx', {
+      layout: getSelectedJournalLayout()?.spec ?? null
+    })
     setExportBusy(false)
     if (result?.canceled) return
     if (result?.error) setExportNotice({ text: `导出失败：${result.error}`, error: true })

@@ -29,6 +29,16 @@ import {
   exportWritingPaper
 } from './paperExport'
 import {
+  getSelectedJournalLayoutId,
+  importJournalDocxTemplate,
+  listJournalLayouts,
+  mappingSummary,
+  pageSummary,
+  removeImportedJournalLayout,
+  setSelectedJournalLayoutId,
+  type JournalLayoutEntry
+} from './journalLayouts'
+import {
   WRITING_AI_ACTIONS,
   buildWritingAiPrompt,
   makeWritingAiRequestId,
@@ -127,6 +137,14 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const [exportBusy, setExportBusy] = useState<WritingExportFormat | null>(null)
   const [exportNotice, setExportNotice] = useState<{ text: string; path?: string; error?: boolean } | null>(null)
   const [exportMenuRect, setExportMenuRect] = useState<{ left: number; top: number } | null>(null)
+  const [journalLayouts, setJournalLayouts] = useState<JournalLayoutEntry[]>(() => listJournalLayouts())
+  const [selectedLayoutId, setSelectedLayoutId] = useState(() => getSelectedJournalLayoutId())
+  const [layoutImporting, setLayoutImporting] = useState(false)
+  const [layoutNotice, setLayoutNotice] = useState('')
+  const selectedLayoutEntry = useMemo(
+    () => journalLayouts.find((item) => item.id === selectedLayoutId) ?? null,
+    [journalLayouts, selectedLayoutId]
+  )
 
   // AI 面板
   const [aiBusy, setAiBusy] = useState(false)
@@ -350,6 +368,41 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
     scheduleSave({ references: nextRefs, content: sanitizeForPaper(nextContent) })
   }
 
+  const chooseLayout = (id: string): void => {
+    setSelectedLayoutId(id)
+    setSelectedJournalLayoutId(id)
+    setLayoutNotice('')
+  }
+
+  const importLayoutTemplate = async (): Promise<void> => {
+    if (layoutImporting) return
+    setLayoutImporting(true)
+    setLayoutNotice('')
+    const result = await importJournalDocxTemplate()
+    setLayoutImporting(false)
+    if (result.canceled) return
+    if (result.error || !result.entry) {
+      setLayoutNotice(`导入失败：${result.error || '无法解析模板'}`)
+      return
+    }
+    setJournalLayouts(listJournalLayouts())
+    setSelectedLayoutId(result.entry.id)
+    const mappedCount = result.entry.mapped?.length ?? 0
+    setLayoutNotice(
+      mappedCount > 0
+        ? `已识别 ${mappedCount} 项结构样式，导出时按模板排版`
+        : '未识别到常见结构样式，将按页面设置与通用默认样式导出'
+    )
+  }
+
+  const deleteSelectedLayout = (): void => {
+    if (!selectedLayoutEntry || selectedLayoutEntry.source !== 'docx') return
+    removeImportedJournalLayout(selectedLayoutEntry.id)
+    setJournalLayouts(listJournalLayouts())
+    setSelectedLayoutId('')
+    setLayoutNotice('已删除该模板')
+  }
+
   const doExport = async (format: WritingExportFormat): Promise<void> => {
     flushSave()
     setExportOpen(false)
@@ -367,7 +420,8 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           content,
           references
         },
-        format
+        format,
+        { layout: selectedLayoutEntry?.spec ?? null }
       )
     } catch (error) {
       result = { error: error instanceof Error ? error.message : String(error) }
@@ -588,7 +642,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
               disabled={exportBusy !== null}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
-                setExportMenuRect({ left: Math.max(12, Math.min(rect.right - 230, window.innerWidth - 242)), top: rect.bottom + 6 })
+                setExportMenuRect({ left: Math.max(12, Math.min(rect.right - 296, window.innerWidth - 308)), top: rect.bottom + 6 })
                 setExportOpen((value) => !value)
               }}
             >
@@ -600,18 +654,94 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                 role="menu"
                 style={{ left: exportMenuRect.left, top: exportMenuRect.top }}
               >
-                {WRITING_EXPORT_OPTIONS.map((option) => (
-                  <button
-                    key={option.format}
-                    type="button"
-                    role="menuitem"
-                    data-export-format={option.format}
-                    onClick={() => void doExport(option.format)}
+                <div className="cw-writer-export-section" data-export-layout-section>
+                  <div className="cw-writer-export-heading">期刊排版模板</div>
+                  <select
+                    className="cw-writer-export-layout-select"
+                    data-export-layout
+                    aria-label="期刊排版模板"
+                    value={selectedLayoutEntry?.id ?? ''}
+                    onChange={(event) => chooseLayout(event.target.value)}
                   >
-                    <strong>{option.label}</strong>
-                    <span>{option.hint}</span>
-                  </button>
-                ))}
+                    <option value="">通用默认版式</option>
+                    <optgroup label="内置预设">
+                      {journalLayouts
+                        .filter((item) => item.source === 'builtin')
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                    {journalLayouts.some((item) => item.source === 'docx') && (
+                      <optgroup label="已导入的期刊模板">
+                        {journalLayouts
+                          .filter((item) => item.source === 'docx')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <div className="cw-writer-export-layout-actions">
+                    <button
+                      type="button"
+                      className="cw-writer-export-layout-btn"
+                      data-export-layout-import
+                      disabled={layoutImporting}
+                      onClick={() => void importLayoutTemplate()}
+                    >
+                      {layoutImporting ? '正在解析模板…' : '导入期刊 Word 模板…'}
+                    </button>
+                    {selectedLayoutEntry?.source === 'docx' && (
+                      <button
+                        type="button"
+                        className="cw-writer-export-layout-btn is-danger"
+                        data-export-layout-delete
+                        onClick={deleteSelectedLayout}
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                  {selectedLayoutEntry && (
+                    <div className="cw-writer-export-layout-meta" data-export-layout-meta>
+                      <div className="cw-writer-export-layout-page">
+                        {pageSummary(selectedLayoutEntry.spec)}
+                      </div>
+                      {selectedLayoutEntry.source === 'docx' &&
+                        (selectedLayoutEntry.mapped?.length ?? 0) > 0 && (
+                          <ul className="cw-writer-export-layout-map">
+                            {mappingSummary(selectedLayoutEntry.mapped).map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        )}
+                    </div>
+                  )}
+                  {layoutNotice && (
+                    <div className="cw-writer-export-layout-notice" data-export-layout-notice>
+                      {layoutNotice}
+                    </div>
+                  )}
+                </div>
+                <div className="cw-writer-export-section">
+                  <div className="cw-writer-export-heading">导出格式</div>
+                  {WRITING_EXPORT_OPTIONS.map((option) => (
+                    <button
+                      key={option.format}
+                      type="button"
+                      role="menuitem"
+                      data-export-format={option.format}
+                      onClick={() => void doExport(option.format)}
+                    >
+                      <strong>{option.label}</strong>
+                      <span>{option.hint}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -59,6 +59,7 @@ import type {
 import type { ZoteroFindResult, ZoteroImportResult } from '../../shared/zoteroTypes'
 import type { ExportRunRequest, ExportRunResult } from '../../shared/exportTypes'
 import type { WritingExportRequest, WritingExportResult } from '../../shared/writingTypes'
+import type { JournalTemplateImportResult } from '../../shared/journalLayout'
 import type {
   TermEntry,
   TerminologySaveResult,
@@ -563,6 +564,7 @@ declare global {
       exportRun: (payload: ExportRunRequest) => Promise<ExportRunResult>
       exportReveal: (target: string) => Promise<{ ok: boolean; error?: string }>
       writingExport: (payload: WritingExportRequest) => Promise<WritingExportResult>
+      writingImportLayoutTemplate: () => Promise<JournalTemplateImportResult>
       zoteroFind: () => Promise<ZoteroFindResult>
       zoteroChoose: () => Promise<{ ok: boolean; path: string }>
       zoteroRead: (dbPath: string) => Promise<ZoteroImportResult>

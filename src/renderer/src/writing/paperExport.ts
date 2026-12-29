@@ -10,6 +10,11 @@ import type {
   WritingExportResult,
   WritingRun
 } from '../../../shared/writingTypes'
+import {
+  resolveJournalLayout,
+  type JournalLayoutSpec,
+  type JournalTextStyle
+} from '../../../shared/journalLayout'
 import { formatReference, type WritingPaper, type WritingReference } from './writingStore'
 
 export type WritingExportPaperInput = Pick<
@@ -39,11 +44,13 @@ function runsFromChildren(parent: Node, inherited: Partial<WritingRun> = {}): Wr
     if (merged.sub) clean.sub = true
     if (merged.highlight) clean.highlight = true
     if (merged.link) clean.link = merged.link
+    if (merged.citeId) clean.citeId = merged.citeId
     const last = runs[runs.length - 1]
     if (
       last &&
       !last.link &&
       !clean.link &&
+      !clean.citeId &&
       last.bold === clean.bold &&
       last.italic === clean.italic &&
       last.underline === clean.underline &&
@@ -84,7 +91,11 @@ function runsFromChildren(parent: Node, inherited: Partial<WritingRun> = {}): Wr
     if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') next.strike = true
     if (tag === 'MARK') next.highlight = true
     if (tag === 'CODE' && el.parentElement?.tagName !== 'PRE') next.code = true
-    if (tag === 'SUP') next.sup = true
+    if (tag === 'SUP') {
+      next.sup = true
+      const citeId = el.getAttribute('data-cite-id')
+      if (citeId) next.citeId = citeId
+    }
     if (tag === 'SUB') next.sub = true
     if (tag === 'A') {
       const href = el.getAttribute('href') || ''
@@ -247,7 +258,7 @@ function runsToHtml(runs: WritingRun[]): string {
       if (run.underline) html = `<u>${html}</u>`
       if (run.strike) html = `<s>${html}</s>`
       if (run.highlight) html = `<mark>${html}</mark>`
-      if (run.sup) html = `<sup>${html}</sup>`
+      if (run.sup) html = `<sup${run.citeId ? ` data-cite-id="${escapeHtml(run.citeId)}"` : ''}>${html}</sup>`
       if (run.sub) html = `<sub>${html}</sub>`
       if (run.link) html = `<a href="${escapeHtml(run.link)}">${html}</a>`
       return html
@@ -335,8 +346,136 @@ a { color: #2c5aa0; text-decoration: none; }
 mark { background: #fff2a8; padding: 0 1px; }
 `
 
-/** 生成用于导出 HTML / 打印 PDF 的完整独立文档。 */
-export function buildPaperHtml(paper: WritingExportPaper): string {
+/** 无模板时正文字体栈（与默认版式一致）。 */
+const CSS_FALLBACK_FONT = '"Times New Roman", "SimSun", "Songti SC", "Noto Serif CJK SC", serif'
+
+const CJK_FONT_STACKS: Record<string, string[]> = {
+  '宋体': ['SimSun', 'Songti SC', 'Noto Serif CJK SC'],
+  SimSun: ['SimSun', 'Songti SC', 'Noto Serif CJK SC'],
+  '黑体': ['SimHei', 'Heiti SC', 'Noto Sans CJK SC'],
+  SimHei: ['SimHei', 'Heiti SC', 'Noto Sans CJK SC'],
+  '楷体': ['KaiTi', 'Kaiti SC', 'STKaiti'],
+  KaiTi: ['KaiTi', 'Kaiti SC', 'STKaiti'],
+  '仿宋': ['FangSong', 'STFangsong'],
+  FangSong: ['FangSong', 'STFangsong'],
+  '微软雅黑': ['Microsoft YaHei', 'PingFang SC'],
+  'Microsoft YaHei': ['Microsoft YaHei', 'PingFang SC']
+}
+
+function fontStackFor(style: JournalTextStyle | undefined, fallback: string): string {
+  const stack: string[] = []
+  const push = (name: string): void => {
+    const clean = name.trim().replace(/^["']|["']$/g, '')
+    if (clean && !stack.includes(clean)) stack.push(clean)
+  }
+  if (style?.fontAscii) push(style.fontAscii)
+  if (style?.fontEastAsia) {
+    const mapped = CJK_FONT_STACKS[style.fontEastAsia]
+    if (mapped) mapped.forEach(push)
+    else push(style.fontEastAsia)
+  }
+  if (stack.length === 0) return fallback
+  const quoted = stack.map((name) => (/[\s\u4e00-\u9fff]/.test(name) ? `"${name}"` : name))
+  return `${quoted.join(', ')}, ${fallback}`
+}
+
+function numOr(value: number | undefined, fallback: number): number {
+  return value === undefined ? fallback : value
+}
+
+/** 根据期刊模板生成覆盖默认版式的打印 CSS（字体、字号、行距、段距、缩进、分栏等）。 */
+function buildLayoutCss(layout: JournalLayoutSpec): string {
+  const spec = resolveJournalLayout(layout)
+  const page = spec.page
+  const st = spec.styles
+  const body = st.body || {}
+  const bodyStack = fontStackFor(body, CSS_FALLBACK_FONT)
+  const stackOf = (style?: JournalTextStyle): string => {
+    if (style?.fontAscii || style?.fontEastAsia) return fontStackFor(style, CSS_FALLBACK_FONT)
+    return bodyStack
+  }
+  const mm = (twips: number): string =>
+    (Math.round((twips / 1440) * 25.4 * 10) / 10).toString()
+  const rules: string[] = []
+  rules.push(`@page { size: ${mm(page.widthTwips)}mm ${mm(page.heightTwips)}mm; }`)
+  rules.push('.paper { max-width: none; margin: 0; padding: 0; }')
+  rules.push(
+    `body { font-family: ${bodyStack}; font-size: ${numOr(body.sizePt, 12)}pt; line-height: ${numOr(body.lineSpacing, 1.5)}; }`
+  )
+
+  const title = st.title || {}
+  rules.push(
+    `.paper-title { font-family: ${stackOf(title)}; font-size: ${numOr(title.sizePt, 18)}pt; font-weight: ${title.bold ? 700 : 400}; font-style: ${title.italic ? 'italic' : 'normal'}; text-align: ${title.align || 'center'}; line-height: ${numOr(title.lineSpacing, 1.45)}; margin: ${numOr(title.spaceBeforePt, 0)}pt 0 ${numOr(title.spaceAfterPt, 12)}pt; text-transform: ${title.caps ? 'uppercase' : 'none'};${title.color ? ` color: #${title.color};` : ''} }`
+  )
+
+  const authors = st.authors || {}
+  rules.push(
+    `.paper-authors { font-family: ${stackOf(authors)}; font-size: ${numOr(authors.sizePt, 12)}pt; font-weight: ${authors.bold ? 700 : 400}; font-style: ${authors.italic ? 'italic' : 'normal'}; text-align: ${authors.align || 'center'}; line-height: ${numOr(authors.lineSpacing, 1.5)}; margin: ${numOr(authors.spaceBeforePt, 0)}pt 0 ${numOr(authors.spaceAfterPt, 4)}pt;${authors.color ? ` color: #${authors.color};` : ''} }`
+  )
+
+  const affiliation = st.affiliation || {}
+  rules.push(
+    `.paper-affiliation { font-family: ${stackOf(affiliation)}; font-size: ${numOr(affiliation.sizePt, 10.5)}pt; font-weight: ${affiliation.bold ? 700 : 400}; font-style: ${affiliation.italic ? 'italic' : 'normal'}; text-align: ${affiliation.align || 'center'}; line-height: ${numOr(affiliation.lineSpacing, 1.5)}; margin: ${numOr(affiliation.spaceBeforePt, 0)}pt 0 ${numOr(affiliation.spaceAfterPt, 12)}pt; color: ${affiliation.color ? `#${affiliation.color}` : '#444444'}; }`
+  )
+
+  const abstract = st.abstract || {}
+  rules.push(
+    `.paper-abstract { font-family: ${stackOf(abstract)}; font-size: ${numOr(abstract.sizePt, 12)}pt; font-weight: ${abstract.bold ? 700 : 400}; font-style: ${abstract.italic ? 'italic' : 'normal'}; text-align: ${abstract.align || 'justify'}; line-height: ${numOr(abstract.lineSpacing, 1.75)}; margin: 0 0 ${numOr(abstract.spaceAfterPt, 6)}pt; padding: 0 ${numOr(abstract.rightIndentChars, 1)}em 0 ${numOr(abstract.leftIndentChars, 1)}em;${abstract.color ? ` color: #${abstract.color};` : ''} }`
+  )
+
+  const keywords = st.keywords || {}
+  rules.push(
+    `.paper-keywords { font-family: ${stackOf(keywords)}; font-size: ${numOr(keywords.sizePt, 12)}pt; font-weight: ${keywords.bold ? 700 : 400}; font-style: ${keywords.italic ? 'italic' : 'normal'}; text-align: ${keywords.align || 'left'}; line-height: ${numOr(keywords.lineSpacing, 1.5)}; margin: 0 0 ${numOr(keywords.spaceAfterPt, 12)}pt; padding: 0 ${numOr(keywords.rightIndentChars, 1)}em 0 ${numOr(keywords.leftIndentChars, 1)}em;${keywords.color ? ` color: #${keywords.color};` : ''} }`
+  )
+
+  const headingDefaults: Array<{ size: number; before: number; after: number }> = [
+    { size: 15, before: 18, after: 8 },
+    { size: 13.5, before: 14, after: 6 },
+    { size: 12, before: 12, after: 4 },
+    { size: 12, before: 12, after: 4 }
+  ]
+  for (let level = 1; level <= 4; level += 1) {
+    const style = st[`heading${level}` as 'heading1'] || {}
+    const fallback = headingDefaults[level - 1]
+    rules.push(
+      `.paper-body h${level} { font-family: ${stackOf(style)}; font-size: ${numOr(style.sizePt, fallback.size)}pt; font-weight: ${style.bold ? 700 : 400}; font-style: ${style.italic ? 'italic' : 'normal'}; text-align: ${style.align || 'left'}; line-height: ${numOr(style.lineSpacing, 1.5)}; margin: ${numOr(style.spaceBeforePt, fallback.before)}pt 0 ${numOr(style.spaceAfterPt, fallback.after)}pt; text-indent: 0;${style.color ? ` color: #${style.color};` : ''} }`
+    )
+  }
+
+  rules.push(
+    `.paper-body p { font-family: ${bodyStack}; font-size: ${numOr(body.sizePt, 12)}pt; line-height: ${numOr(body.lineSpacing, 1.85)}; text-align: ${body.align || 'left'}; text-indent: ${numOr(body.firstLineIndentChars, 0)}em; margin: 0 0 ${numOr(body.spaceAfterPt, 9)}pt; }`
+  )
+  rules.push(
+    '.paper-body p[style*="text-align:center"], .paper-body p[style*="text-align:right"] { text-indent: 0; }'
+  )
+
+  const refHeading = st.referencesHeading || {}
+  rules.push(
+    `.paper-refs h2 { font-family: ${stackOf(refHeading)}; font-size: ${numOr(refHeading.sizePt, 14)}pt; font-weight: ${refHeading.bold ? 700 : 400}; font-style: ${refHeading.italic ? 'italic' : 'normal'}; text-align: ${refHeading.align || 'left'}; line-height: ${numOr(refHeading.lineSpacing, 1.5)}; margin: ${numOr(refHeading.spaceBeforePt, 0)}pt 0 ${numOr(refHeading.spaceAfterPt, 8)}pt; }`
+  )
+  rules.push('.paper-refs { margin-top: 0; padding-top: 0; border-top: 0; }')
+  const reference = st.reference || {}
+  rules.push(
+    `.paper-refs li { font-family: ${stackOf(reference)}; font-size: ${numOr(reference.sizePt, 10)}pt; line-height: ${numOr(reference.lineSpacing, 1.7)}; margin-bottom: ${numOr(reference.spaceAfterPt, 5)}pt;${reference.color ? ` color: #${reference.color};` : ''} }`
+  )
+
+  const quote = st.quote || {}
+  rules.push(
+    `.paper-body blockquote { font-family: ${stackOf(quote)}; font-size: ${numOr(quote.sizePt, 12)}pt; font-style: ${quote.italic ? 'italic' : 'normal'}; line-height: ${numOr(quote.lineSpacing, 1.5)}; margin-left: ${(quote.leftIndentChars ?? 2) * 1}em; color: ${quote.color ? `#${quote.color}` : '#555555'}; }`
+  )
+
+  if (page.columns > 1) {
+    rules.push(
+      `.paper-flow { column-count: ${page.columns}; column-gap: ${mm(page.columnSpaceTwips)}mm; }`
+    )
+    rules.push('.paper-flow h1, .paper-flow h2, .paper-flow h3, .paper-flow h4 { break-after: avoid; }')
+    rules.push('.paper-flow table, .paper-flow .paper-image, .paper-refs li { break-inside: avoid; }')
+  }
+  return rules.join('\n')
+}
+
+/** 生成用于导出 HTML / 打印 PDF 的完整独立文档。传入期刊模板时按模板版式输出。 */
+export function buildPaperHtml(paper: WritingExportPaper, layout?: JournalLayoutSpec | null): string {
   const authors = paper.authors ? `<div class="paper-authors">${escapeHtml(paper.authors)}</div>` : ''
   const affiliation = paper.affiliation
     ? `<div class="paper-affiliation">${escapeHtml(paper.affiliation)}</div>`
@@ -357,13 +496,18 @@ export function buildPaperHtml(paper: WritingExportPaper): string {
   const title = paper.title
     ? `<h1 class="paper-title">${escapeHtml(paper.title)}</h1>`
     : ''
+  const bodySection = `<section class="paper-body">\n${blocksToHtml(paper.blocks)}\n</section>`
+  const flow = layout
+    ? `<div class="paper-flow">\n${bodySection}\n${references}\n</div>`
+    : `${bodySection}\n${references}`
+  const css = layout ? `${PAPER_EXPORT_CSS}\n${buildLayoutCss(layout)}` : PAPER_EXPORT_CSS
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${escapeHtml(paper.title || '论文')}</title>
-<style>${PAPER_EXPORT_CSS}</style>
+<style>${css}</style>
 </head>
 <body>
 <article class="paper">
@@ -372,10 +516,7 @@ ${authors}
 ${affiliation}
 ${abstract}
 ${keywords}
-<section class="paper-body">
-${blocksToHtml(paper.blocks)}
-</section>
-${references}
+${flow}
 </article>
 </body>
 </html>`
@@ -474,17 +615,25 @@ export const WRITING_EXPORT_OPTIONS: Array<{ format: WritingExportFormat; label:
   { format: 'html', label: 'HTML 网页 (.html)', hint: '自带排版的独立网页' }
 ]
 
+export type WritingExportOptions = {
+  /** 期刊排版模板；不传按默认通用版式导出。 */
+  layout?: JournalLayoutSpec | null
+}
+
 export async function exportWritingPaper(
   paper: WritingExportPaperInput,
-  format: WritingExportFormat
+  format: WritingExportFormat,
+  options: WritingExportOptions = {}
 ): Promise<WritingExportResult> {
   const exportPaper = buildExportPaper(paper)
   const titleStem = (exportPaper.title || '未命名论文').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)
+  const layout = options.layout ?? null
   const payload = {
     format,
     fileName: `${titleStem}.${format === 'docx' ? 'docx' : format === 'pdf' ? 'pdf' : format === 'markdown' ? 'md' : 'html'}`,
     paper: exportPaper,
-    ...(format === 'pdf' || format === 'html' ? { text: buildPaperHtml(exportPaper) } : {}),
+    ...(layout ? { layout } : {}),
+    ...(format === 'pdf' || format === 'html' ? { text: buildPaperHtml(exportPaper, layout) } : {}),
     ...(format === 'markdown' ? { text: buildPaperMarkdown(exportPaper) } : {})
   }
   try {

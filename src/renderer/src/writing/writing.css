@@ -497,12 +497,108 @@ button.cw-writer-chip {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 240px;
+  width: 296px;
+  max-height: min(78vh, 560px);
+  overflow-y: auto;
   padding: 5px;
   border: 1px solid #e4e0ef;
   border-radius: 10px;
   background: #ffffff;
   box-shadow: 0 12px 30px rgba(30, 24, 60, 0.18);
+}
+.cw-writer-export-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 4px 6px;
+}
+.cw-writer-export-section + .cw-writer-export-section {
+  border-top: 1px solid #efecf6;
+  padding-top: 8px;
+}
+.cw-writer-export-heading {
+  color: #6b6680;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 4px;
+}
+.cw-writer-export-layout-select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #d9d4e8;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #2f2d3a;
+  font-size: 12px;
+  outline: none;
+}
+.cw-writer-export-layout-select:focus {
+  border-color: #9c82d8;
+}
+.cw-writer-export-menu .cw-writer-export-layout-actions {
+  display: flex;
+  gap: 6px;
+}
+.cw-writer-export-menu .cw-writer-export-layout-btn {
+  flex: 1 1 auto;
+  align-items: center;
+  width: auto;
+  padding: 5px 8px;
+  border: 1px solid #d9d4e8;
+  border-radius: 7px;
+  background: #faf8ff;
+  color: #5b4a8a;
+  font-size: 11.5px;
+  text-align: center;
+}
+.cw-writer-export-menu .cw-writer-export-layout-btn:hover:not(:disabled) {
+  background: #f1ebfd;
+}
+.cw-writer-export-menu .cw-writer-export-layout-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.cw-writer-export-menu .cw-writer-export-layout-btn.is-danger {
+  flex: 0 0 auto;
+  border-color: #efd4d4;
+  background: #fff8f8;
+  color: #b04a4a;
+}
+.cw-writer-export-layout-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #f7f5fc;
+  color: #5d5972;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.cw-writer-export-layout-page {
+  font-weight: 600;
+  color: #4b4761;
+}
+.cw-writer-export-layout-map {
+  margin: 0;
+  padding-left: 14px;
+  max-height: 92px;
+  overflow-y: auto;
+  columns: 1;
+}
+.cw-writer-export-layout-map li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cw-writer-export-layout-notice {
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #fff8e8;
+  color: #8a6a1f;
+  font-size: 10.5px;
+  line-height: 1.5;
 }
 .cw-writer-export-menu button {
   display: flex;

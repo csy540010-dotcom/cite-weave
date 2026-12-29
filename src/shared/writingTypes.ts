@@ -1,4 +1,5 @@
 /** 写作导出：渲染层把论文结构化为区块树，主进程负责选择保存位置并生成 Word / PDF / Markdown / HTML。 */
+import type { JournalLayoutSpec } from './journalLayout'
 
 export type WritingExportFormat = 'docx' | 'pdf' | 'html' | 'markdown'
 
@@ -15,6 +16,8 @@ export type WritingRun = {
   sub?: boolean
   highlight?: boolean
   link?: string
+  /** 文献引用角标的稳定 ID（对应 references 中的条目），导出时保留以支持后续按 CSL 样式重排。 */
+  citeId?: string
 }
 
 export type WritingBlock =
@@ -45,6 +48,8 @@ export type WritingExportRequest = {
   paper: WritingExportPaper
   /** html / pdf 用的完整 HTML 文档；markdown 用的 Markdown 文本。 */
   text?: string
+  /** 期刊排版模板（不传则按默认通用版式导出）。 */
+  layout?: JournalLayoutSpec | null
 }
 
 export type WritingExportResult = {

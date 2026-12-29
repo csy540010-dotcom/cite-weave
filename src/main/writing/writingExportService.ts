@@ -9,7 +9,7 @@ import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
 import type {
   WritingBlock,
@@ -18,6 +18,17 @@ import type {
   WritingExportResult,
   WritingRun
 } from '../../shared/writingTypes'
+import {
+  DEFAULT_JOURNAL_PAGE,
+  JOURNAL_ROLE_ORDER,
+  resolveJournalLayout,
+  type JournalLayoutSpec,
+  type JournalPageSpec,
+  type JournalRole,
+  type JournalTemplateImportResult,
+  type JournalTextStyle
+} from '../../shared/journalLayout'
+import { parseJournalDocxFile } from './journalTemplateParser'
 
 const PAGE_W_TWIPS = 11906
 const PAGE_MARGIN_TWIPS = 1440
@@ -233,14 +244,18 @@ function dataUrlToBuffer(raw: string): { buffer: Buffer; ext: string; contentTyp
   }
 }
 
-function imageXml(block: WritingBlock & { type: 'image' }, ctx: DocxContext): string {
+function imageXml(
+  block: WritingBlock & { type: 'image' },
+  ctx: DocxContext,
+  contentWidthTwips: number = CONTENT_W_TWIPS
+): string {
   const parsed = dataUrlToBuffer(block.src)
   if (!parsed) return ''
   const index = ctx.media.length + 1
   const target = `media/image${index}.${parsed.ext === 'jpeg' ? 'jpeg' : parsed.ext}`
   const relId = `rId${index}`
   ctx.media.push({ id: relId, target, data: parsed.buffer, contentType: parsed.contentType })
-  const maxWidthEmu = Math.round((CONTENT_W_TWIPS / 20) * 12700 * 0.92)
+  const maxWidthEmu = Math.round((contentWidthTwips / 20) * 12700 * 0.92)
   let widthPx = Number(block.width) || 480
   let heightPx = Number(block.height) || 320
   if (!Number.isFinite(widthPx) || widthPx <= 0) widthPx = 480
@@ -256,17 +271,20 @@ function imageXml(block: WritingBlock & { type: 'image' }, ctx: DocxContext): st
   return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${drawingId}" name="Picture ${drawingId}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${drawingId}" name="image${index}.${parsed.ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
 }
 
-function tableXml(block: WritingBlock & { type: 'table' }): string {
+function tableXml(
+  block: WritingBlock & { type: 'table' },
+  contentWidthTwips: number = CONTENT_W_TWIPS
+): string {
   const rows = Array.isArray(block.rows) ? block.rows : []
   if (rows.length === 0) return ''
   const cols = Math.max(1, ...rows.map((row) => row.length))
-  const cellWidth = Math.floor(CONTENT_W_TWIPS / cols)
+  const cellWidth = Math.floor(contentWidthTwips / cols)
   const grid = Array.from({ length: cols }, () => `<w:gridCol w:w="${cellWidth}"/>`).join('')
   const borderTop = '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
   const borderBottom = '<w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
   const borderInsideH = '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="808080"/>'
   const borderNone = (tag: string): string => `<w:${tag} w:val="none" w:sz="0" w:space="0" w:color="auto"/>`
-  const tblPr = `<w:tblPr><w:tblW w:w="${CONTENT_W_TWIPS}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${borderTop}${borderNone('left')}${borderBottom}${borderNone('right')}${borderInsideH}${borderNone('insideV')}</w:tblBorders><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>`
+  const tblPr = `<w:tblPr><w:tblW w:w="${contentWidthTwips}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${borderTop}${borderNone('left')}${borderBottom}${borderNone('right')}${borderInsideH}${borderNone('insideV')}</w:tblBorders><w:tblCellMar><w:top w:w="40" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="40" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>`
   const bodyRows = rows
     .map((row, rowIndex) => {
       const isHeader = block.header && rowIndex === 0
@@ -280,7 +298,7 @@ function tableXml(block: WritingBlock & { type: 'table' }): string {
           ? '<w:tcBorders><w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/></w:tcBorders>'
           : ''
         cells.push(
-          `<w:tc><w:tcPr><w:tcW w:w="${cellWidth}" w:type="dxa"/>${cellBorder}<w:vAlign w:val="center"/></w:tcPr>${paragraphXml(cellRuns, { align: 'center', extraPPr: '<w:spacing w:before="20" w:after="20" w:line="240" w:lineRule="auto"/>' })}</w:tc>`
+          `<w:tc><w:tcPr><w:tcW w:w="${cellWidth}" w:type="dxa"/>${cellBorder}<w:vAlign w:val="center"/></w:tcPr>${paragraphXml(cellRuns, { align: 'center', extraPPr: '<w:spacing w:before="20" w:after="20" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0" w:firstLineChars="0" w:left="0" w:leftChars="0"/>' })}</w:tc>`
         )
       }
       return `<w:tr>${cells.join('')}</w:tr>`
@@ -289,7 +307,16 @@ function tableXml(block: WritingBlock & { type: 'table' }): string {
   return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${bodyRows}</w:tbl><w:p/>`
 }
 
-function blocksXml(blocks: WritingBlock[], ctx: DocxContext): string {
+type BlocksXmlOptions = {
+  /** 当前节可用的文本宽度（双栏时为一栏宽度）。 */
+  contentWidthTwips?: number
+  /** 模板样式导出的正文样式已自带首行缩进，段落不再内联缩进。 */
+  styled?: boolean
+  bodyFirstLineIndentChars?: number
+}
+
+function blocksXml(blocks: WritingBlock[], ctx: DocxContext, options: BlocksXmlOptions = {}): string {
+  const contentWidthTwips = options.contentWidthTwips ?? CONTENT_W_TWIPS
   const out: string[] = []
   for (const block of blocks || []) {
     switch (block.type) {
@@ -299,10 +326,18 @@ function blocksXml(blocks: WritingBlock[], ctx: DocxContext): string {
         break
       }
       case 'paragraph': {
-        // 中文论文正文首行缩进 2 字符（居中/右对齐的公式、署名等段落不缩进）。
-        const indent =
-          block.align === 'center' || block.align === 'right' ? '' : '<w:ind w:firstLine="480"/>'
-        out.push(paragraphXml(block.runs, { align: block.align, extraPPr: indent }))
+        let extraPPr = ''
+        if (!options.styled) {
+          // 默认通用版式：中文论文正文首行缩进 2 字符（居中/右对齐的段落不缩进）。
+          if (block.align !== 'center' && block.align !== 'right') extraPPr = '<w:ind w:firstLine="480"/>'
+        } else if (
+          (block.align === 'center' || block.align === 'right') &&
+          (options.bodyFirstLineIndentChars ?? 0) > 0
+        ) {
+          // 模板正文样式带首行缩进时，显式居中/右对齐的段落需取消缩进。
+          extraPPr = '<w:ind w:firstLine="0" w:firstLineChars="0"/>'
+        }
+        out.push(paragraphXml(block.runs, { align: block.align, extraPPr }))
         break
       }
       case 'quote':
@@ -326,10 +361,10 @@ function blocksXml(blocks: WritingBlock[], ctx: DocxContext): string {
         break
       }
       case 'table':
-        out.push(tableXml(block))
+        out.push(tableXml(block, contentWidthTwips))
         break
       case 'image':
-        out.push(imageXml(block, ctx))
+        out.push(imageXml(block, ctx, contentWidthTwips))
         break
       case 'hr':
         out.push(
@@ -343,7 +378,7 @@ function blocksXml(blocks: WritingBlock[], ctx: DocxContext): string {
   return out.join('')
 }
 
-export function buildDocx(paper: WritingExportPaper): Buffer {
+function buildDefaultDocx(paper: WritingExportPaper): Buffer {
   const ctx: DocxContext = { media: [], drawingId: 0 }
   const parts: string[] = []
 
@@ -412,9 +447,264 @@ export function buildDocx(paper: WritingExportPaper): Buffer {
   return buildZip(files)
 }
 
+// ---------------------------------------------------------------- DOCX：期刊模板版式
+
+const ROLE_STYLE_ID: Record<JournalRole, string> = {
+  title: 'Title',
+  authors: 'Author',
+  affiliation: 'Affiliation',
+  abstract: 'Abstract',
+  keywords: 'Keywords',
+  heading1: 'Heading1',
+  heading2: 'Heading2',
+  heading3: 'Heading3',
+  heading4: 'Heading4',
+  body: 'Normal',
+  reference: 'Reference',
+  referencesHeading: 'ReferencesHeading',
+  quote: 'Quote',
+  caption: 'Caption'
+}
+
+const ROLE_STYLE_NAME: Record<JournalRole, string> = {
+  title: 'Title',
+  authors: 'Author',
+  affiliation: 'Affiliation',
+  abstract: 'Abstract',
+  keywords: 'Keywords',
+  heading1: 'heading 1',
+  heading2: 'heading 2',
+  heading3: 'heading 3',
+  heading4: 'heading 4',
+  body: 'Normal',
+  reference: 'Reference',
+  referencesHeading: 'References Heading',
+  quote: 'Quote',
+  caption: 'Caption'
+}
+
+function ptToTwips(pt: number): number {
+  return Math.round(pt * 20)
+}
+
+function indentXml(style: JournalTextStyle, sizePt: number): string {
+  const attrs: string[] = []
+  const left = style.leftIndentChars ?? 0
+  const right = style.rightIndentChars ?? 0
+  const hanging = style.hangingIndentChars ?? 0
+  const first = style.firstLineIndentChars ?? 0
+  const charTwips = sizePt * 20
+  if (hanging > 0) {
+    const leftChars = Math.max(left, hanging)
+    if (leftChars > 0) {
+      attrs.push(`w:leftChars="${Math.round(leftChars * 100)}"`, `w:left="${Math.round(leftChars * charTwips)}"`)
+    }
+    attrs.push(`w:hangingChars="${Math.round(hanging * 100)}"`, `w:hanging="${Math.round(hanging * charTwips)}"`)
+  } else {
+    if (left > 0) {
+      attrs.push(`w:leftChars="${Math.round(left * 100)}"`, `w:left="${Math.round(left * charTwips)}"`)
+    }
+    if (first > 0) {
+      attrs.push(`w:firstLineChars="${Math.round(first * 100)}"`, `w:firstLine="${Math.round(first * charTwips)}"`)
+    }
+  }
+  if (right > 0) {
+    attrs.push(`w:rightChars="${Math.round(right * 100)}"`, `w:right="${Math.round(right * charTwips)}"`)
+  }
+  return attrs.length ? `<w:ind ${attrs.join(' ')}/>` : ''
+}
+
+function stylePPrXml(style: JournalTextStyle, opts: { outlineLevel?: number } = {}): string {
+  const parts: string[] = []
+  if (style.keepNext) parts.push('<w:keepNext/>')
+  const spacing: string[] = []
+  if (style.spaceBeforePt !== undefined) spacing.push(`w:before="${ptToTwips(style.spaceBeforePt)}"`)
+  if (style.spaceAfterPt !== undefined) spacing.push(`w:after="${ptToTwips(style.spaceAfterPt)}"`)
+  if (style.lineSpacing !== undefined) {
+    spacing.push(`w:line="${Math.round(style.lineSpacing * 240)}"`, 'w:lineRule="auto"')
+  }
+  if (spacing.length) parts.push(`<w:spacing ${spacing.join(' ')}/>`)
+  const ind = indentXml(style, style.sizePt ?? 12)
+  if (ind) parts.push(ind)
+  if (style.align === 'center') parts.push('<w:jc w:val="center"/>')
+  else if (style.align === 'right') parts.push('<w:jc w:val="right"/>')
+  else if (style.align === 'justify') parts.push('<w:jc w:val="both"/>')
+  else if (style.align === 'left') parts.push('<w:jc w:val="left"/>')
+  if (opts.outlineLevel !== undefined) parts.push(`<w:outlineLvl w:val="${opts.outlineLevel}"/>`)
+  return parts.join('')
+}
+
+function styleRPrXml(style: JournalTextStyle): string {
+  const parts: string[] = []
+  const fonts: string[] = []
+  if (style.fontAscii) {
+    const ascii = xmlEscape(style.fontAscii)
+    fonts.push(`w:ascii="${ascii}"`, `w:hAnsi="${ascii}"`)
+  }
+  if (style.fontEastAsia) fonts.push(`w:eastAsia="${xmlEscape(style.fontEastAsia)}"`)
+  if (fonts.length) parts.push(`<w:rFonts ${fonts.join(' ')}/>`)
+  if (style.bold) parts.push('<w:b/>')
+  if (style.italic) parts.push('<w:i/>')
+  if (style.caps) parts.push('<w:caps/>')
+  if (style.color) parts.push(`<w:color w:val="${style.color}"/>`)
+  if (style.sizePt) {
+    const half = Math.round(style.sizePt * 2)
+    parts.push(`<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`)
+  }
+  if (style.underline) parts.push('<w:u w:val="single"/>')
+  return parts.join('')
+}
+
+function styledStylesXml(layout: JournalLayoutSpec): string {
+  const styles = layout.styles
+  const body = styles.body || {}
+  const bodyFontAscii = xmlEscape(body.fontAscii || 'Times New Roman')
+  const bodyFontEastAsia = xmlEscape(body.fontEastAsia || '宋体')
+  const baseSize = Math.round((body.sizePt ?? 12) * 2)
+  const defaultsRPr = `<w:rPr><w:rFonts w:ascii="${bodyFontAscii}" w:hAnsi="${bodyFontAscii}" w:eastAsia="${bodyFontEastAsia}"/><w:sz w:val="${baseSize}"/><w:szCs w:val="${baseSize}"/><w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr>`
+  const spacingDef: string[] = []
+  if (body.lineSpacing !== undefined) {
+    spacingDef.push(`w:line="${Math.round(body.lineSpacing * 240)}"`, 'w:lineRule="auto"')
+  }
+  if (body.spaceAfterPt !== undefined) spacingDef.push(`w:after="${ptToTwips(body.spaceAfterPt)}"`)
+  const defaultsPPr = `<w:pPr>${spacingDef.length ? `<w:spacing ${spacingDef.join(' ')}/>` : ''}</w:pPr>`
+  const blocks: string[] = []
+  for (const role of JOURNAL_ROLE_ORDER) {
+    const style = styles[role] || {}
+    const styleId = ROLE_STYLE_ID[role]
+    const name = ROLE_STYLE_NAME[role]
+    const outlineLevel =
+      role.startsWith('heading')
+        ? Number(role.slice('heading'.length)) - 1
+        : role === 'referencesHeading'
+          ? 0
+          : undefined
+    const ppr = stylePPrXml(style, { outlineLevel })
+    const rpr = styleRPrXml(style)
+    const isDefault = role === 'body' ? ' w:default="1"' : ''
+    blocks.push(
+      `<w:style w:type="paragraph"${isDefault} w:styleId="${styleId}"><w:name w:val="${name}"/><w:qFormat/>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${rpr ? `<w:rPr>${rpr}</w:rPr>` : ''}</w:style>`
+    )
+  }
+  blocks.push(
+    '<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:qFormat/><w:pPr><w:spacing w:line="240" w:lineRule="auto" w:before="40" w:after="40"/><w:ind w:left="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>'
+  )
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:docDefaults>
+<w:rPrDefault>${defaultsRPr}</w:rPrDefault>
+<w:pPrDefault>${defaultsPPr}</w:pPrDefault>
+</w:docDefaults>
+${blocks.join('\n')}
+</w:styles>`
+}
+
+function sectPrXml(page: JournalPageSpec, columns: number, lineNumbers: boolean): string {
+  const cols =
+    columns > 1
+      ? `<w:cols w:num="${columns}" w:space="${page.columnSpaceTwips}"/>`
+      : `<w:cols w:space="${page.columnSpaceTwips}"/>`
+  const lineNumberXml = lineNumbers ? '<w:lnNumType w:countBy="1" w:restart="continuous"/>' : ''
+  return `<w:pgSz w:w="${page.widthTwips}" w:h="${page.heightTwips}"/><w:pgMar w:top="${page.marginTopTwips}" w:right="${page.marginRightTwips}" w:bottom="${page.marginBottomTwips}" w:left="${page.marginLeftTwips}" w:header="${page.headerTwips}" w:footer="${page.footerTwips}" w:gutter="0"/>${lineNumberXml}${cols}`
+}
+
+function buildStyledDocx(paper: WritingExportPaper, layout: JournalLayoutSpec): Buffer {
+  const ctx: DocxContext = { media: [], drawingId: 0 }
+  const page = layout.page
+  const styles = layout.styles
+  const columns = Math.max(1, page.columns)
+  const fullWidth = Math.max(2400, page.widthTwips - page.marginLeftTwips - page.marginRightTwips)
+  const columnWidth =
+    columns > 1
+      ? Math.max(1200, Math.floor((fullWidth - page.columnSpaceTwips * (columns - 1)) / columns))
+      : fullWidth
+
+  const front: string[] = []
+  if (paper.title?.trim()) {
+    front.push(paragraphXml([{ text: paper.title.trim() }], { style: ROLE_STYLE_ID.title }))
+  }
+  if (paper.authors?.trim()) {
+    front.push(paragraphXml([{ text: paper.authors.trim() }], { style: ROLE_STYLE_ID.authors }))
+  }
+  if (paper.affiliation?.trim()) {
+    front.push(paragraphXml([{ text: paper.affiliation.trim() }], { style: ROLE_STYLE_ID.affiliation }))
+  }
+  if (paper.abstract?.trim()) {
+    const lines = paper.abstract.replace(/\r\n?/g, '\n').split('\n')
+    lines.forEach((line, index) => {
+      const runs: WritingRun[] = []
+      if (index === 0) runs.push({ text: '摘要：', bold: true })
+      runs.push({ text: line })
+      front.push(paragraphXml(runs, { style: ROLE_STYLE_ID.abstract }))
+    })
+  }
+  if (paper.keywords && paper.keywords.length > 0) {
+    front.push(
+      paragraphXml([{ text: '关键词：', bold: true }, { text: paper.keywords.join('；') }], {
+        style: ROLE_STYLE_ID.keywords
+      })
+    )
+  }
+
+  const rest: string[] = []
+  rest.push(
+    blocksXml(paper.blocks || [], ctx, {
+      contentWidthTwips: columnWidth,
+      styled: true,
+      bodyFirstLineIndentChars: styles.body?.firstLineIndentChars ?? 0
+    })
+  )
+  if (paper.references && paper.references.length > 0) {
+    rest.push(paragraphXml([{ text: '参考文献' }], { style: ROLE_STYLE_ID.referencesHeading }))
+    paper.references.forEach((reference, index) => {
+      rest.push(paragraphXml([{ text: `[${index + 1}] ${reference}` }], { style: ROLE_STYLE_ID.reference }))
+    })
+  }
+
+  let bodyXml = ''
+  if (columns > 1 && front.length > 0) {
+    // 标题 / 作者 / 摘要等前置部分通栏居中排，正文与参考文献在双栏节内。
+    const frontSection = `<w:p><w:pPr><w:sectPr>${sectPrXml(page, 1, false)}</w:sectPr></w:pPr></w:p>`
+    bodyXml = front.join('') + frontSection + rest.join('')
+  } else {
+    bodyXml = front.join('') + rest.join('')
+  }
+  const finalSect = `<w:sectPr>${sectPrXml(page, columns, page.lineNumbers)}</w:sectPr>`
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${bodyXml || '<w:p/>'}${finalSect}</w:body></w:document>`
+
+  const rels = ctx.media
+    .map(
+      (item) =>
+        `<Relationship Id="${item.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${item.target}"/>`
+    )
+    .join('')
+  const documentRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${rels}</Relationships>`
+
+  const files: Array<{ name: string; data: Buffer }> = [
+    { name: '[Content_Types].xml', data: Buffer.from(CONTENT_TYPES_XML, 'utf8') },
+    { name: '_rels/.rels', data: Buffer.from(ROOT_RELS_XML, 'utf8') },
+    { name: 'word/document.xml', data: Buffer.from(documentXml, 'utf8') },
+    { name: 'word/styles.xml', data: Buffer.from(styledStylesXml(layout), 'utf8') },
+    { name: 'word/_rels/document.xml.rels', data: Buffer.from(documentRels, 'utf8') },
+    ...ctx.media.map((item) => ({ name: `word/${item.target}`, data: item.data }))
+  ]
+  return buildZip(files)
+}
+
+export function buildDocx(paper: WritingExportPaper, layout?: JournalLayoutSpec | null): Buffer {
+  if (!layout) return buildDefaultDocx(paper)
+  return buildStyledDocx(paper, resolveJournalLayout(layout))
+}
+
 // ---------------------------------------------------------------- PDF
 
-async function buildPdf(html: string, filePath: string): Promise<void> {
+async function buildPdf(
+  html: string,
+  filePath: string,
+  layout?: JournalLayoutSpec | null
+): Promise<void> {
   const tempFile = join(
     tmpdir(),
     `cw-writing-export-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`
@@ -435,11 +725,32 @@ async function buildPdf(html: string, filePath: string): Promise<void> {
     await win.loadFile(tempFile)
     // 给内嵌图片与字体一点点排版时间
     await new Promise((resolve) => setTimeout(resolve, 180))
-    const pdf = await win.webContents.printToPDF({
+    const options: Electron.PrintToPDFOptions = {
       printBackground: true,
       pageSize: 'A4',
       margins: { top: 0.63, bottom: 0.63, left: 0.63, right: 0.63 }
-    })
+    }
+    if (layout) {
+      const page = resolveJournalLayout(layout).page
+      options.margins = {
+        top: page.marginTopTwips / 1440,
+        bottom: page.marginBottomTwips / 1440,
+        left: page.marginLeftTwips / 1440,
+        right: page.marginRightTwips / 1440
+      }
+      const isA4 = Math.abs(page.widthTwips - DEFAULT_JOURNAL_PAGE.widthTwips) <= 120 &&
+        Math.abs(page.heightTwips - DEFAULT_JOURNAL_PAGE.heightTwips) <= 120
+      const isLetter = Math.abs(page.widthTwips - 12240) <= 120 && Math.abs(page.heightTwips - 15840) <= 120
+      if (isA4) options.pageSize = 'A4'
+      else if (isLetter) options.pageSize = 'Letter'
+      else {
+        options.pageSize = {
+          width: Math.round((page.widthTwips / 1440) * 25400),
+          height: Math.round((page.heightTwips / 1440) * 25400)
+        }
+      }
+    }
+    const pdf = await win.webContents.printToPDF(options)
     writeFileSync(filePath, pdf)
   } finally {
     if (win && !win.isDestroyed()) win.destroy()
@@ -492,16 +803,42 @@ export async function runWritingExport(
     if (!extname(filePath)) filePath = `${filePath}.${meta.ext}`
 
     if (format === 'docx') {
-      writeFileSync(filePath, buildDocx(paper))
+      writeFileSync(filePath, buildDocx(paper, payload?.layout ?? null))
     } else if (format === 'pdf') {
       const html = typeof payload?.text === 'string' ? payload.text : ''
       if (!html.trim()) return { error: '缺少可打印的论文内容' }
-      await buildPdf(html, filePath)
+      await buildPdf(html, filePath, payload?.layout ?? null)
     } else {
       const text = typeof payload?.text === 'string' ? payload.text : ''
       writeFileSync(filePath, format === 'html' ? text : `\uFEFF${text}`, 'utf8')
     }
     return { path: filePath }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export async function runImportLayoutTemplate(
+  win: BrowserWindow | null
+): Promise<JournalTemplateImportResult> {
+  try {
+    const dialogOptions: Electron.OpenDialogOptions = {
+      title: '选择期刊 / 会议 Word 模板',
+      buttonLabel: '导入模板',
+      properties: ['openFile'],
+      filters: [{ name: 'Word 模板 (*.docx)', extensions: ['docx'] }]
+    }
+    const picked = win
+      ? await dialog.showOpenDialog(win, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions)
+    const filePath = picked.filePaths?.[0]
+    if (picked.canceled || !filePath) return { canceled: true }
+    const parsed = parseJournalDocxFile(filePath)
+    return {
+      fileName: basename(filePath),
+      spec: parsed.spec,
+      mapped: parsed.mapped
+    }
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) }
   }
@@ -513,4 +850,7 @@ export function registerWritingHandlers(): void {
       payload && typeof payload === 'object' ? (payload as Partial<WritingExportRequest>) : null
     return runWritingExport(input, resolveParentWindow(event))
   })
+  ipcMain.handle('writing:import-layout-template', (event) =>
+    runImportLayoutTemplate(resolveParentWindow(event))
+  )
 }
