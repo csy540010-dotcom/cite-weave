@@ -199,10 +199,14 @@ function cleanNode(node: Node): Node | null {
   } else if (tag === 'li') {
     const checked = source.getAttribute('data-checked')
     if (checked === 'true' || checked === 'false') clean.setAttribute('data-checked', checked)
-  } else if (tag === 'sup') {
-    // 论文正文引用角标：data-cite-id 指向 references 里的文献条目。
+  } else if (tag === 'sup' || tag === 'span') {
+    // 论文正文引用角标：data-cite-id 指向 references 里的文献条目；
+    // data-cite-sup="0" 表示当前 CSL 样式使用基线引文（如著者-年份制）。
     const citeId = source.getAttribute('data-cite-id')
-    if (citeId && /^[\w-]{1,100}$/.test(citeId)) clean.setAttribute('data-cite-id', citeId)
+    if (citeId && /^[\w-]{1,100}$/.test(citeId)) {
+      clean.setAttribute('data-cite-id', citeId)
+      if (source.getAttribute('data-cite-sup') === '0') clean.setAttribute('data-cite-sup', '0')
+    }
   } else if (tag === 'td' || tag === 'th') {
     for (const attr of ['colspan', 'rowspan'] as const) {
       const value = source.getAttribute(attr)
@@ -210,7 +214,9 @@ function cleanNode(node: Node): Node | null {
     }
   }
   if (STYLE_TAGS.has(tag)) copySafeStyle(source, clean)
-  if (tag === 'span' && !clean.getAttribute('style')) return unwrapChildren(source)
+  if (tag === 'span' && !clean.getAttribute('style') && !clean.getAttribute('data-cite-id')) {
+    return unwrapChildren(source)
+  }
   appendCleanChildren(source, clean)
   return clean
 }

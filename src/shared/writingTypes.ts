@@ -37,8 +37,10 @@ export type WritingExportPaper = {
   abstract: string
   keywords: string[]
   blocks: WritingBlock[]
-  /** 已格式化的参考文献条目（与正文 [n] 角标一一对应）。 */
+  /** 已格式化的参考文献条目（与正文 [n] 角标一一对应；CSL 模式下含样式标签）。 */
   references: string[]
+  /** 为 false 时参考文献已是 CSL 排版文本（含标签），Word 导出不再自动加 [n] 前缀。 */
+  referenceNumbering?: boolean
 }
 
 export type WritingExportRequest = {

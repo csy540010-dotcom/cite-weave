@@ -6,6 +6,7 @@
  */
 import type { FileManagerRow } from '../library/fileManager'
 import type { LibraryRecord } from '../library/LibraryView'
+import type { CitationMarkerMode } from '../../../shared/citationTypes'
 import { toExportItem } from '../export/exportFormats'
 import { loadOwnNotes } from '../notes/ownNotes'
 import {
@@ -18,6 +19,8 @@ export type WritingReference = {
   id: string
   /** 来自文献库时的记录 id（同一记录重复引用时复用同一条）。 */
   recordId?: string
+  /** 文献类型（CSL 渲染用，如 journalArticle / book / thesis）。 */
+  itemType?: string
   authors: string
   title: string
   /** 期刊 / 会议 / 出版社 / 来源站点。 */
@@ -51,6 +54,12 @@ export type WritingPaper = FileManagerRow & {
   /** 论文大纲（思维导图同源），保存章节规划。 */
   outline: WritingOutlineNode[]
   references: WritingReference[]
+  /** 当前论文使用的 CSL 引用样式（不填时跟随引用工作台设置）。 */
+  citationStyleId?: string
+  /** 渲染语言（CSL locale）。 */
+  citationLocale?: string
+  /** 正文角标约定（默认跟随期刊样式）。 */
+  citationMarkerMode?: CitationMarkerMode
   tags: string[]
   collections: string[]
   trashedAt?: number
@@ -61,6 +70,20 @@ export type WritingPaper = FileManagerRow & {
 export const WRITING_STORAGE_KEY = 'citeweave.writing.papers.v1'
 export const WRITING_FAVORITES_KEY = 'citeweave-writing-favorites'
 export const WRITING_CHANGED_EVENT = 'citeweave:writing-changed'
+
+const MARKER_MODES: CitationMarkerMode[] = [
+  'style',
+  'sup',
+  'sup-bracket',
+  'sup-paren',
+  'bracket',
+  'paren',
+  'plain'
+]
+
+function sanitizeMarkerMode(value: unknown): CitationMarkerMode {
+  return MARKER_MODES.includes(value as CitationMarkerMode) ? (value as CitationMarkerMode) : 'style'
+}
 
 function asString(value: unknown, max = 200_000): string {
   return typeof value === 'string' ? value.slice(0, max) : ''
@@ -111,6 +134,7 @@ function sanitizeReferences(value: unknown): WritingReference[] {
     out.push({
       id: asString(item.id, 80) || `ref-${out.length + 1}-${Date.now().toString(36)}`,
       ...(item.recordId ? { recordId: asString(item.recordId, 120) } : {}),
+      ...(item.itemType ? { itemType: asString(item.itemType, 40).trim() } : {}),
       authors: asString(item.authors, 400).trim(),
       title,
       source: asString(item.source, 300).trim(),
@@ -164,6 +188,13 @@ function sanitizePaper(value: unknown): WritingPaper | null {
     content,
     outline: sanitizeOutline(item.outline),
     references: sanitizeReferences(item.references),
+    ...(item.citationStyleId
+      ? { citationStyleId: asString(item.citationStyleId, 160).trim() }
+      : {}),
+    ...(item.citationLocale ? { citationLocale: asString(item.citationLocale, 20).trim() } : {}),
+    ...(item.citationMarkerMode
+      ? { citationMarkerMode: sanitizeMarkerMode(item.citationMarkerMode) }
+      : {}),
     tags: sanitizeTags(item.tags),
     collections: Array.isArray(item.collections)
       ? item.collections.filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
@@ -297,6 +328,7 @@ export function referenceFromRecord(record: LibraryRecord): WritingReference {
   return {
     id: `ref-rec-${record.id}-${Date.now().toString(36)}`,
     recordId: record.id,
+    ...(record.itemType ? { itemType: record.itemType } : {}),
     authors,
     title: item.title,
     source,

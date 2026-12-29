@@ -15,12 +15,23 @@ import {
   type JournalLayoutSpec,
   type JournalTextStyle
 } from '../../../shared/journalLayout'
+import type { CitationMarkerMode } from '../../../shared/citationTypes'
 import { formatReference, type WritingPaper, type WritingReference } from './writingStore'
+import {
+  applyCitationMarkers,
+  formatWritingCitations,
+  referenceDisplayEntries,
+  resolveWritingCitationConfig
+} from './writingCitations'
 
 export type WritingExportPaperInput = Pick<
   WritingPaper,
   'title' | 'authors' | 'affiliation' | 'abstract' | 'keywords' | 'content' | 'references'
->
+> & {
+  citationStyleId?: string
+  citationLocale?: string
+  citationMarkerMode?: CitationMarkerMode
+}
 
 function pickAlign(el: HTMLElement): WritingAlign | undefined {
   const value = el.style?.textAlign
@@ -92,9 +103,10 @@ function runsFromChildren(parent: Node, inherited: Partial<WritingRun> = {}): Wr
     if (tag === 'MARK') next.highlight = true
     if (tag === 'CODE' && el.parentElement?.tagName !== 'PRE') next.code = true
     if (tag === 'SUP') {
-      next.sup = true
       const citeId = el.getAttribute('data-cite-id')
       if (citeId) next.citeId = citeId
+      // CSL 著者-年份制的行内引文以基线显示（data-cite-sup="0"），不当作上标导出。
+      if (el.getAttribute('data-cite-sup') !== '0') next.sup = true
     }
     if (tag === 'SUB') next.sub = true
     if (tag === 'A') {
@@ -226,15 +238,57 @@ export function referenceStrings(refs: WritingReference[]): string[] {
   return (refs || []).map(formatReference)
 }
 
-export function buildExportPaper(paper: WritingExportPaperInput): WritingExportPaper {
+export type PreparedWritingExport = {
+  content: string
+  references: string[]
+  referenceNumbering: boolean
+}
+
+/** 用当前 CSL 样式预排版正文引文与参考文献；失败时返回 null（调用方按默认版式导出）。 */
+export async function prepareWritingExport(paper: WritingExportPaperInput): Promise<PreparedWritingExport | null> {
+  const references = paper.references || []
+  if (!references.length) return null
+  let styleId = paper.citationStyleId || ''
+  let locale = paper.citationLocale || ''
+  let markerMode = paper.citationMarkerMode
+  if (!styleId) {
+    try {
+      const settings = await window.api.citationSettings()
+      styleId = settings.styleId
+      if (!locale) locale = settings.locale
+      if (!markerMode) markerMode = settings.markerMode
+    } catch {
+      /* 读取不到设置时用默认样式 */
+    }
+  }
+  const config = resolveWritingCitationConfig({
+    citationStyleId: styleId,
+    citationLocale: locale,
+    citationMarkerMode: markerMode
+  })
+  const outcome = await formatWritingCitations(paper.content || '', references, config)
+  if (!outcome.result) return null
+  const entries = referenceDisplayEntries(references, outcome.result)
+  return {
+    content: applyCitationMarkers(paper.content || '', outcome.result, references),
+    references: entries.map((entry) => entry.display),
+    referenceNumbering: false
+  }
+}
+
+export function buildExportPaper(
+  paper: WritingExportPaperInput,
+  prepared?: PreparedWritingExport | null
+): WritingExportPaper {
   return {
     title: String(paper.title || '').trim(),
     authors: String(paper.authors || '').trim(),
     affiliation: String(paper.affiliation || '').trim(),
     abstract: String(paper.abstract || '').trim(),
     keywords: (paper.keywords || []).map((item) => String(item).trim()).filter(Boolean),
-    blocks: paperToBlocks(paper.content || ''),
-    references: referenceStrings(paper.references || [])
+    blocks: paperToBlocks(prepared ? prepared.content : paper.content || ''),
+    references: prepared ? prepared.references : referenceStrings(paper.references || []),
+    ...(prepared && !prepared.referenceNumbering ? { referenceNumbering: false } : {})
   }
 }
 
@@ -341,6 +395,7 @@ body { margin: 0; padding: 0; background: #ffffff; color: #1c1c1c; font-family: 
 .paper-refs { margin-top: 26px; padding-top: 8px; border-top: 0.8pt solid #cccccc; }
 .paper-refs h2 { margin: 0 0 8px; font-family: "SimHei", "Heiti SC", "Noto Sans CJK SC", sans-serif; font-size: 14pt; font-weight: 700; }
 .paper-refs ol { margin: 0; padding-left: 1.8em; }
+.paper-refs ol.paper-refs-csl { list-style: none; padding-left: 0; }
 .paper-refs li { margin-bottom: 5px; font-size: 10pt; line-height: 1.7; color: #222222; }
 a { color: #2c5aa0; text-decoration: none; }
 mark { background: #fff2a8; padding: 0 1px; }
@@ -399,6 +454,12 @@ function buildLayoutCss(layout: JournalLayoutSpec): string {
   const rules: string[] = []
   rules.push(`@page { size: ${mm(page.widthTwips)}mm ${mm(page.heightTwips)}mm; }`)
   rules.push('.paper { max-width: none; margin: 0; padding: 0; }')
+  rules.push(
+    `@media screen { .paper { padding: ${mm(page.marginTopTwips)}mm ${mm(page.marginRightTwips)}mm ${mm(page.marginBottomTwips)}mm ${mm(page.marginLeftTwips)}mm; } }`
+  )
+  rules.push(
+    `@media screen { .paper { padding: ${mm(page.marginTopTwips)}mm ${mm(page.marginRightTwips)}mm ${mm(page.marginBottomTwips)}mm ${mm(page.marginLeftTwips)}mm; } }`
+  )
   rules.push(
     `body { font-family: ${bodyStack}; font-size: ${numOr(body.sizePt, 12)}pt; line-height: ${numOr(body.lineSpacing, 1.5)}; }`
   )
@@ -487,9 +548,10 @@ export function buildPaperHtml(paper: WritingExportPaper, layout?: JournalLayout
     paper.keywords.length > 0
       ? `<div class="paper-keywords"><span class="label">关键词：</span>${escapeHtml(paper.keywords.join('；'))}</div>`
       : ''
+  const cslReferences = paper.referenceNumbering === false
   const references =
     paper.references.length > 0
-      ? `<section class="paper-refs"><h2>参考文献</h2><ol>${paper.references
+      ? `<section class="paper-refs"><h2>参考文献</h2><ol${cslReferences ? ' class="paper-refs-csl"' : ''}>${paper.references
           .map((item) => `<li>${escapeHtml(item)}</li>`)
           .join('')}</ol></section>`
       : ''
@@ -601,7 +663,11 @@ export function buildPaperMarkdown(paper: WritingExportPaper): string {
   const body = blocksToMarkdown(paper.blocks)
   if (body) sections.push(body)
   if (paper.references.length) {
-    sections.push(`## 参考文献\n\n${paper.references.map((item, index) => `${index + 1}. ${item}`).join('\n')}`)
+    const lines =
+      paper.referenceNumbering === false
+        ? paper.references.map((item) => `- ${item}`)
+        : paper.references.map((item, index) => `${index + 1}. ${item}`)
+    sections.push(`## 参考文献\n\n${lines.join('\n')}`)
   }
   return sections.join('\n\n').trim() + '\n'
 }
@@ -625,7 +691,8 @@ export async function exportWritingPaper(
   format: WritingExportFormat,
   options: WritingExportOptions = {}
 ): Promise<WritingExportResult> {
-  const exportPaper = buildExportPaper(paper)
+  const prepared = await prepareWritingExport(paper)
+  const exportPaper = buildExportPaper(paper, prepared)
   const titleStem = (exportPaper.title || '未命名论文').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)
   const layout = options.layout ?? null
   const payload = {

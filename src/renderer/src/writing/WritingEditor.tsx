@@ -9,35 +9,41 @@ import type { LibraryRecord } from '../library/LibraryView'
 import RichTextEditor, { type RichTextEditorHandle } from '../notes/RichTextEditor'
 import { htmlToPlainText } from '../notes/richText'
 import type { WritingExportFormat, WritingExportResult } from '../../../shared/writingTypes'
+import type { CitationFormatResult, CitationStyleSummary } from '../../../shared/citationTypes'
 import {
   displayKeywordsInput,
-  formatReference,
   parseKeywordsInput,
   referenceFromRecord,
   type WritingOutlineNode,
   type WritingPaper,
   type WritingReference
 } from './writingStore'
+import {
+  applyCitationMarkers,
+  citationSignature,
+  formatWritingCitations,
+  referenceDisplayEntries,
+  resolveWritingCitationConfig,
+  type WritingCitationConfig
+} from './writingCitations'
+import TypesetStudio from './TypesetStudio'
 import WritingNavigator from './WritingNavigator'
 import {
   loadWritingTemplates,
   saveWritingTemplates,
   templateFromPaper
 } from './writingTemplates'
-import {
-  WRITING_EXPORT_OPTIONS,
-  exportWritingPaper
-} from './paperExport'
+import { exportWritingPaper } from './paperExport'
 import {
   getSelectedJournalLayoutId,
   importJournalDocxTemplate,
   listJournalLayouts,
-  mappingSummary,
-  pageSummary,
   removeImportedJournalLayout,
+  saveCustomJournalLayout,
   setSelectedJournalLayoutId,
   type JournalLayoutEntry
 } from './journalLayouts'
+import type { JournalLayoutSpec } from '../../../shared/journalLayout'
 import {
   WRITING_AI_ACTIONS,
   buildWritingAiPrompt,
@@ -133,18 +139,22 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const [sidePanel, setSidePanel] = useState<SidePanel>('none')
   const [citeOpen, setCiteOpen] = useState(false)
   const [citeQuery, setCiteQuery] = useState('')
-  const [exportOpen, setExportOpen] = useState(false)
+  const [typesetOpen, setTypesetOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState<WritingExportFormat | null>(null)
   const [exportNotice, setExportNotice] = useState<{ text: string; path?: string; error?: boolean } | null>(null)
-  const [exportMenuRect, setExportMenuRect] = useState<{ left: number; top: number } | null>(null)
   const [journalLayouts, setJournalLayouts] = useState<JournalLayoutEntry[]>(() => listJournalLayouts())
   const [selectedLayoutId, setSelectedLayoutId] = useState(() => getSelectedJournalLayoutId())
   const [layoutImporting, setLayoutImporting] = useState(false)
-  const [layoutNotice, setLayoutNotice] = useState('')
-  const selectedLayoutEntry = useMemo(
-    () => journalLayouts.find((item) => item.id === selectedLayoutId) ?? null,
-    [journalLayouts, selectedLayoutId]
+  const [citationConfig, setCitationConfig] = useState<WritingCitationConfig>(() =>
+    resolveWritingCitationConfig({
+      citationStyleId: paper.citationStyleId,
+      citationLocale: paper.citationLocale,
+      citationMarkerMode: paper.citationMarkerMode
+    })
   )
+  const [citationStyles, setCitationStyles] = useState<CitationStyleSummary[]>([])
+  const [cslResult, setCslResult] = useState<CitationFormatResult | null>(null)
+  const hasExplicitCitationStyle = useRef(Boolean(paper.citationStyleId))
 
   // AI 面板
   const [aiBusy, setAiBusy] = useState(false)
@@ -159,6 +169,8 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const aiRequestRef = useRef<string | null>(null)
   const editorWrapRef = useRef<HTMLDivElement>(null)
   const editorHandle = useRef<RichTextEditorHandle | null>(null)
+  const contentRef = useRef(content)
+  contentRef.current = content
   const selectionTextRef = useRef('')
   /** Word 风格顶部功能区宿主：RichTextEditor 的格式工具条通过 portal 渲染到这里。 */
   const [ribbonHost, setRibbonHost] = useState<HTMLDivElement | null>(null)
@@ -245,15 +257,87 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
     return () => document.removeEventListener('selectionchange', onSelectionChange)
   }, [])
 
-  // 关闭导出菜单 / 弹窗外点
+  // 载入已安装的 CSL 样式；论文未指定样式时跟随引用工作台当前设置。
   useEffect(() => {
-    const close = (event: globalThis.MouseEvent): void => {
-      const target = event.target as HTMLElement | null
-      if (!target?.closest?.('.cw-writer-export-wrap')) setExportOpen(false)
+    let alive = true
+    void (async () => {
+      try {
+        const [styles, settings] = await Promise.all([
+          window.api.citationInstalledStyles().catch(() => [] as CitationStyleSummary[]),
+          window.api.citationSettings().catch(() => null)
+        ])
+        if (!alive) return
+        setCitationStyles(styles)
+        if (!hasExplicitCitationStyle.current && settings) {
+          // 写作里默认「角标跟随期刊样式」，不继承引用工作台为 Word 文档设置的手动角标覆盖。
+          setCitationConfig((previous) => ({
+            ...previous,
+            styleId: settings.styleId || previous.styleId,
+            locale: settings.locale || previous.locale
+          }))
+        }
+      } catch {
+        /* 样式读取失败时保留默认样式，导出仍有纯文本兜底 */
+      }
+    })()
+    return () => {
+      alive = false
     }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
   }, [])
+
+  const citationSig = useMemo(() => citationSignature(content), [content])
+
+  // 正文引用位置 / 参考文献 / 样式变化时按 CSL 重排引文与参考文献表。
+  useEffect(() => {
+    if (!references.length || !citationSig) {
+      setCslResult(null)
+      return
+    }
+    let alive = true
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const outcome = await formatWritingCitations(contentRef.current, references, citationConfig)
+        if (!alive) return
+        if (outcome.error) return
+        if (!outcome.result) {
+          setCslResult(null)
+          return
+        }
+        setCslResult(outcome.result)
+        const nextContent = applyCitationMarkers(contentRef.current, outcome.result, references)
+        if (nextContent !== contentRef.current) {
+          contentRef.current = nextContent
+          setContent(nextContent)
+          scheduleSave({ content: sanitizeForPaper(nextContent) })
+        }
+      })()
+    }, 160)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [citationSig, references, citationConfig, scheduleSave])
+
+  const referenceEntries = useMemo(
+    () => referenceDisplayEntries(references, cslResult),
+    [references, cslResult]
+  )
+
+  const typesetInput = useMemo(
+    () => ({
+      title,
+      authors,
+      affiliation,
+      abstract,
+      keywords: parseKeywordsInput(keywordsInput),
+      content,
+      references,
+      citationStyleId: citationConfig.styleId,
+      citationLocale: citationConfig.locale,
+      citationMarkerMode: citationConfig.markerMode
+    }),
+    [title, authors, affiliation, abstract, keywordsInput, content, references, citationConfig]
+  )
 
   const updateContent = (html: string): void => {
     setContent(html)
@@ -371,41 +455,51 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const chooseLayout = (id: string): void => {
     setSelectedLayoutId(id)
     setSelectedJournalLayoutId(id)
-    setLayoutNotice('')
   }
 
-  const importLayoutTemplate = async (): Promise<void> => {
-    if (layoutImporting) return
+  const importTypesetTemplate = async (): Promise<string> => {
+    if (layoutImporting) return ''
     setLayoutImporting(true)
-    setLayoutNotice('')
     const result = await importJournalDocxTemplate()
     setLayoutImporting(false)
-    if (result.canceled) return
+    if (result.canceled) return ''
     if (result.error || !result.entry) {
-      setLayoutNotice(`导入失败：${result.error || '无法解析模板'}`)
-      return
+      return `导入失败：${result.error || '无法解析模板'}`
     }
     setJournalLayouts(listJournalLayouts())
     setSelectedLayoutId(result.entry.id)
-    const mappedCount = result.entry.mapped?.length ?? 0
-    setLayoutNotice(
-      mappedCount > 0
-        ? `已识别 ${mappedCount} 项结构样式，导出时按模板排版`
-        : '未识别到常见结构样式，将按页面设置与通用默认样式导出'
-    )
+    return ''
   }
 
-  const deleteSelectedLayout = (): void => {
-    if (!selectedLayoutEntry || selectedLayoutEntry.source !== 'docx') return
-    removeImportedJournalLayout(selectedLayoutEntry.id)
+  const deleteSelectedLayout = (id: string): void => {
+    const target = journalLayouts.find((item) => item.id === id)
+    if (!target || target.source === 'builtin') return
+    removeImportedJournalLayout(id)
     setJournalLayouts(listJournalLayouts())
     setSelectedLayoutId('')
-    setLayoutNotice('已删除该模板')
   }
 
-  const doExport = async (format: WritingExportFormat): Promise<void> => {
+  const saveCustomLayout = (name: string, spec: JournalLayoutSpec): void => {
+    const entry = saveCustomJournalLayout(name, spec)
+    setJournalLayouts(listJournalLayouts())
+    setSelectedLayoutId(entry.id)
+  }
+
+  const updateCitationStyle = (patch: Partial<WritingCitationConfig>): void => {
+    const next: WritingCitationConfig = { ...citationConfig, ...patch }
+    setCitationConfig(next)
+    scheduleSave({
+      citationStyleId: next.styleId,
+      citationLocale: next.locale,
+      citationMarkerMode: next.markerMode
+    })
+  }
+
+  const doExport = async (
+    format: WritingExportFormat,
+    layoutSpec?: JournalLayoutSpec | null
+  ): Promise<void> => {
     flushSave()
-    setExportOpen(false)
     setExportBusy(format)
     setExportNotice(null)
     let result: WritingExportResult = {}
@@ -418,16 +512,20 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           abstract,
           keywords: parseKeywordsInput(keywordsInput),
           content,
-          references
+          references,
+          citationStyleId: citationConfig.styleId,
+          citationLocale: citationConfig.locale,
+          citationMarkerMode: citationConfig.markerMode
         },
         format,
-        { layout: selectedLayoutEntry?.spec ?? null }
+        { layout: layoutSpec ?? null }
       )
     } catch (error) {
       result = { error: error instanceof Error ? error.message : String(error) }
     }
     setExportBusy(null)
     if (result?.canceled) return
+    setTypesetOpen(false)
     if (result?.error) {
       setExportNotice({ text: `导出失败：${result.error}`, error: true })
     } else if (result?.path) {
@@ -633,118 +731,19 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           >
             存为模板
           </button>
-          <div className="cw-writer-export-wrap">
-            <button
-              type="button"
-              className="cw-writer-btn cw-writer-export-btn"
-              data-writer-action="export"
-              title="导出论文"
-              disabled={exportBusy !== null}
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect()
-                setExportMenuRect({ left: Math.max(12, Math.min(rect.right - 296, window.innerWidth - 308)), top: rect.bottom + 6 })
-                setExportOpen((value) => !value)
-              }}
-            >
-              {exportBusy ? '正在导出…' : '导出 ▾'}
-            </button>
-            {exportOpen && exportMenuRect && (
-              <div
-                className="cw-writer-export-menu"
-                role="menu"
-                style={{ left: exportMenuRect.left, top: exportMenuRect.top }}
-              >
-                <div className="cw-writer-export-section" data-export-layout-section>
-                  <div className="cw-writer-export-heading">期刊排版模板</div>
-                  <select
-                    className="cw-writer-export-layout-select"
-                    data-export-layout
-                    aria-label="期刊排版模板"
-                    value={selectedLayoutEntry?.id ?? ''}
-                    onChange={(event) => chooseLayout(event.target.value)}
-                  >
-                    <option value="">通用默认版式</option>
-                    <optgroup label="内置预设">
-                      {journalLayouts
-                        .filter((item) => item.source === 'builtin')
-                        .map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                    </optgroup>
-                    {journalLayouts.some((item) => item.source === 'docx') && (
-                      <optgroup label="已导入的期刊模板">
-                        {journalLayouts
-                          .filter((item) => item.source === 'docx')
-                          .map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name}
-                            </option>
-                          ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  <div className="cw-writer-export-layout-actions">
-                    <button
-                      type="button"
-                      className="cw-writer-export-layout-btn"
-                      data-export-layout-import
-                      disabled={layoutImporting}
-                      onClick={() => void importLayoutTemplate()}
-                    >
-                      {layoutImporting ? '正在解析模板…' : '导入期刊 Word 模板…'}
-                    </button>
-                    {selectedLayoutEntry?.source === 'docx' && (
-                      <button
-                        type="button"
-                        className="cw-writer-export-layout-btn is-danger"
-                        data-export-layout-delete
-                        onClick={deleteSelectedLayout}
-                      >
-                        删除
-                      </button>
-                    )}
-                  </div>
-                  {selectedLayoutEntry && (
-                    <div className="cw-writer-export-layout-meta" data-export-layout-meta>
-                      <div className="cw-writer-export-layout-page">
-                        {pageSummary(selectedLayoutEntry.spec)}
-                      </div>
-                      {selectedLayoutEntry.source === 'docx' &&
-                        (selectedLayoutEntry.mapped?.length ?? 0) > 0 && (
-                          <ul className="cw-writer-export-layout-map">
-                            {mappingSummary(selectedLayoutEntry.mapped).map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        )}
-                    </div>
-                  )}
-                  {layoutNotice && (
-                    <div className="cw-writer-export-layout-notice" data-export-layout-notice>
-                      {layoutNotice}
-                    </div>
-                  )}
-                </div>
-                <div className="cw-writer-export-section">
-                  <div className="cw-writer-export-heading">导出格式</div>
-                  {WRITING_EXPORT_OPTIONS.map((option) => (
-                    <button
-                      key={option.format}
-                      type="button"
-                      role="menuitem"
-                      data-export-format={option.format}
-                      onClick={() => void doExport(option.format)}
-                    >
-                      <strong>{option.label}</strong>
-                      <span>{option.hint}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            className="cw-writer-btn cw-writer-export-btn"
+            data-writer-action="typeset"
+            title="选期刊/会议模板，一键排版并导出"
+            disabled={exportBusy !== null}
+            onClick={() => {
+              flushSave()
+              setTypesetOpen(true)
+            }}
+          >
+            {exportBusy ? '正在导出…' : '一键排版'}
+          </button>
           <button
             type="button"
             className="cw-writer-btn cw-writer-done"
@@ -840,11 +839,11 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
               {references.length > 0 && (
                 <section className="cw-writer-references" data-writer-refs>
                   <h2>参考文献</h2>
-                  <ol>
-                    {references.map((ref, index) => (
-                      <li key={ref.id} data-ref-id={ref.id}>
-                        <span className="cw-writer-ref-index">[{index + 1}]</span>
-                        <span>{formatReference(ref)}</span>
+                  <ol data-csl-format={cslResult?.format || ''}>
+                    {referenceEntries.map((entry) => (
+                      <li key={entry.id} data-ref-id={entry.id}>
+                        {entry.label && <span className="cw-writer-ref-index">{entry.label}</span>}
+                        <span>{entry.text}</span>
                       </li>
                     ))}
                   </ol>
@@ -876,20 +875,20 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
               </div>
               {references.length === 0 ? (
                 <p className="cw-writer-side-empty">
-                  还没有参考文献。点击「从文献库引用」挑选文献，插入角标后会自动生成文末参考文献列表。
+                  还没有参考文献，点击上方按钮添加。
                 </p>
               ) : (
-                <ol className="cw-writer-refs-list">
-                  {references.map((ref, index) => (
-                    <li key={ref.id} data-ref-item={ref.id}>
-                      <span className="cw-writer-ref-index">[{index + 1}]</span>
-                      <span className="cw-writer-ref-text">{formatReference(ref)}</span>
+                <ol className="cw-writer-refs-list" data-csl-format={cslResult?.format || ''}>
+                  {referenceEntries.map((entry) => (
+                    <li key={entry.id} data-ref-item={entry.id}>
+                      {entry.label && <span className="cw-writer-ref-index">{entry.label}</span>}
+                      <span className="cw-writer-ref-text">{entry.text}</span>
                       <button
                         type="button"
                         className="cw-writer-ref-remove"
                         title="移除该参考文献（正文中的角标会同步重排）"
-                        data-ref-remove={ref.id}
-                        onClick={() => removeReference(ref.id)}
+                        data-ref-remove={entry.id}
+                        onClick={() => removeReference(entry.id)}
                       >
                         ×
                       </button>
@@ -1128,6 +1127,24 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
             </div>
           </div>
         </div>
+      )}
+
+      {typesetOpen && (
+        <TypesetStudio
+          input={typesetInput}
+          styles={citationStyles}
+          citationStyleId={citationConfig.styleId}
+          onCitationStyleChange={(styleId) => updateCitationStyle({ styleId })}
+          layouts={journalLayouts}
+          selectedLayoutId={selectedLayoutId}
+          onSelectLayout={chooseLayout}
+          onImportTemplate={importTypesetTemplate}
+          onDeleteLayout={deleteSelectedLayout}
+          onSaveLayout={saveCustomLayout}
+          onClose={() => setTypesetOpen(false)}
+          onExport={(format, spec) => void doExport(format, spec)}
+          exportBusy={exportBusy}
+        />
       )}
 
       {templateNotice && (

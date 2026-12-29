@@ -378,6 +378,11 @@ function blocksXml(blocks: WritingBlock[], ctx: DocxContext, options: BlocksXmlO
   return out.join('')
 }
 
+/** CSL 模式下来自渲染层的参考文献已是带标签的完整条目；默认模式仍由主进程补 [n]。 */
+function referenceDisplayText(paper: WritingExportPaper, reference: string, index: number): string {
+  return paper.referenceNumbering === false ? reference : `[${index + 1}] ${reference}`
+}
+
 function buildDefaultDocx(paper: WritingExportPaper): Buffer {
   const ctx: DocxContext = { media: [], drawingId: 0 }
   const parts: string[] = []
@@ -418,7 +423,7 @@ function buildDefaultDocx(paper: WritingExportPaper): Buffer {
     parts.push(paragraphXml([{ text: '参考文献', bold: true }], { style: 'Heading1' }))
     paper.references.forEach((reference, index) => {
       parts.push(
-        paragraphXml([{ text: `[${index + 1}] ${reference}` }], { style: 'Reference' })
+        paragraphXml([{ text: referenceDisplayText(paper, reference, index) }], { style: 'Reference' })
       )
     })
   }
@@ -657,7 +662,11 @@ function buildStyledDocx(paper: WritingExportPaper, layout: JournalLayoutSpec): 
   if (paper.references && paper.references.length > 0) {
     rest.push(paragraphXml([{ text: '参考文献' }], { style: ROLE_STYLE_ID.referencesHeading }))
     paper.references.forEach((reference, index) => {
-      rest.push(paragraphXml([{ text: `[${index + 1}] ${reference}` }], { style: ROLE_STYLE_ID.reference }))
+      rest.push(
+        paragraphXml([{ text: referenceDisplayText(paper, reference, index) }], {
+          style: ROLE_STYLE_ID.reference
+        })
+      )
     })
   }
 

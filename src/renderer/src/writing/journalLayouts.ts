@@ -16,7 +16,7 @@ export type JournalLayoutEntry = {
   id: string
   name: string
   description: string
-  source: 'builtin' | 'docx'
+  source: 'builtin' | 'docx' | 'custom'
   spec: JournalLayoutSpec
   mapped?: JournalRoleMapping[]
   createdAt?: number
@@ -494,7 +494,7 @@ function readImported(): JournalLayoutEntry[] {
         id,
         name: name.slice(0, 80),
         description: typeof item.description === 'string' ? item.description.slice(0, 200) : '',
-        source: 'docx',
+        source: item.source === 'custom' ? 'custom' : 'docx',
         spec: normalizeLayoutSpec(item.spec),
         mapped: Array.isArray(item.mapped)
           ? item.mapped.filter(
@@ -610,6 +610,22 @@ export async function importJournalDocxTemplate(): Promise<ImportJournalTemplate
   writeImported(next)
   setSelectedJournalLayoutId(entry.id)
   return { entry }
+}
+
+/** 把当前排版调整保存为可复用的「我的模板」。 */
+export function saveCustomJournalLayout(name: string, spec: JournalLayoutSpec): JournalLayoutEntry {
+  const entry: JournalLayoutEntry = {
+    id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: (name || '自定义排版').trim().slice(0, 60) || '自定义排版',
+    description: pageSummary(spec),
+    source: 'custom',
+    spec: normalizeLayoutSpec(spec),
+    mapped: [],
+    createdAt: Date.now()
+  }
+  writeImported([entry, ...readImported().filter((item) => item.id !== entry.id)])
+  setSelectedJournalLayoutId(entry.id)
+  return entry
 }
 
 export function removeImportedJournalLayout(id: string): void {
