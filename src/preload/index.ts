@@ -83,6 +83,7 @@ import type {
   AiChatStartPayload,
   AiChatStreamEvent,
   AiLiteratureSearchResult,
+  AiTuning,
   ExternalAgentEvent,
   ExternalAgentRuntimeId,
   ExternalAgentRuntimeInfo,
@@ -871,6 +872,10 @@ const api = {
   },
   aiRuntimeModels: (runtime: ExternalAgentRuntimeId): Promise<ExternalRuntimeModelsInfo> =>
     ipcRenderer.invoke('ai:runtime-models', runtime),
+  // AI 额度调节（推理强度 / 服务档位 / 上下文档位）：主进程持久化，所有 Codex CLI 调用统一生效
+  aiTuningGet: (): Promise<AiTuning> => ipcRenderer.invoke('ai:tuning-get'),
+  aiTuningSet: (patch: Partial<AiTuning>): Promise<AiTuning> =>
+    ipcRenderer.invoke('ai:tuning-set', patch),
   aiSearchLiterature: (
     query: string,
     limit?: number,

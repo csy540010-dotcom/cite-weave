@@ -46,6 +46,51 @@ export type AiChatStreamEvent =
   | { requestId: string; type: 'done'; content: string; finishReason?: string; aborted?: boolean }
   | { requestId: string; type: 'error'; message: string }
 
+// ---------------------------------------------------------- AI 额度调节（省额度）
+/**
+ * 推理强度：auto 跟随 Codex 自身配置（config.toml）；其余值覆盖 model_reasoning_effort。
+ * 强度越高，输出里的推理 token 越多，额度消耗越大。
+ */
+export type AiReasoningEffort = 'auto' | 'low' | 'medium' | 'high'
+
+/**
+ * 服务档位：
+ * - standard：标准处理（默认，省额度；Codex 的 Fast 会被关闭）；
+ * - fast：Codex Fast（priority 档位，约 2x 速度但用量成倍计费）；
+ * - auto：跟随 Codex 自身配置（config.toml 里若开了 Fast 就会继续按 Fast 计费）。
+ */
+export type AiServiceTier = 'standard' | 'fast' | 'auto'
+
+/** 随请求附带的文献正文字符预算档位：eco 精简 / standard 标准 / full 完整。 */
+export type AiContextLevel = 'eco' | 'standard' | 'full'
+
+/** AI 额度调节（全局生效，主进程保存在 userData/ai-tuning.json）。 */
+export type AiTuning = {
+  effort: AiReasoningEffort
+  serviceTier: AiServiceTier
+  context: AiContextLevel
+}
+
+export const AI_TUNING_DEFAULTS: AiTuning = {
+  effort: 'auto',
+  serviceTier: 'standard',
+  context: 'standard'
+}
+
+/** 单次请求随提示词附带的文献正文字符上限（按档位）。每条提问都会重新附带这份正文。 */
+export const AI_CONTEXT_BUDGETS: Record<AiContextLevel, number> = {
+  eco: 14000,
+  standard: 36000,
+  full: 72000
+}
+
+/** 附加对比文献 / 上传文件的总字符上限（按档位）。 */
+export const AI_EXTRA_CONTEXT_BUDGETS: Record<AiContextLevel, number> = {
+  eco: 6000,
+  standard: 14000,
+  full: 24000
+}
+
 // ---------------------------------------------------------------- MinerU 解析
 
 /** MinerU 配置（存于设置页 AI 分区，随 ai 配置一起保存）。 */

@@ -1543,6 +1543,148 @@
   background: #f5f2fb;
 }
 
+/* ---------- 额度调节（推理强度 / 服务档位 / 上下文档位） ---------- */
+.cw-ai-tune-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.cw-ai-tune-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #d6d0ea;
+  border-radius: 5px;
+  background: #fff;
+  color: #5b45a8;
+  cursor: pointer;
+}
+
+.cw-ai-tune-btn:hover,
+.cw-ai-tune-btn.active {
+  background: #f5f2fb;
+}
+
+/* Fast 开启时用醒目色提醒额度消耗更快 */
+.cw-ai-tune-btn.is-fast {
+  border-color: #e7b7a8;
+  color: #c0563f;
+}
+
+.cw-ai-tune-menu {
+  position: absolute;
+  right: 0;
+  bottom: 28px;
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 256px;
+  max-width: min(256px, calc(100vw - 24px));
+  max-height: min(440px, calc(100vh - 80px));
+  overflow-y: auto;
+  padding: 9px 10px 10px;
+  border: 1px solid #e3def2;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(60, 45, 110, 0.16);
+}
+
+.cw-ai-tune-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #f1eff7;
+}
+
+.cw-ai-tune-head strong {
+  color: #3f3f46;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cw-ai-tune-head span {
+  color: #8a8a96;
+  font-size: 9.5px;
+}
+
+.cw-ai-tune-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cw-ai-tune-title {
+  color: #6b6880;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.cw-ai-tune-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cw-ai-tune-option {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 68px;
+  padding: 5px 7px;
+  border: 1px solid #e6e2f2;
+  border-radius: 6px;
+  background: #fbfaff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cw-ai-tune-option:hover {
+  background: #f5f2fb;
+}
+
+.cw-ai-tune-option.active {
+  border-color: #b9a7e6;
+  background: #efe9fb;
+}
+
+.cw-ai-tune-option-label {
+  color: #3f3f46;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.cw-ai-tune-option.active .cw-ai-tune-option-label {
+  color: #4c3a91;
+  font-weight: 600;
+}
+
+.cw-ai-tune-option-note {
+  color: #8f8f9a;
+  font-size: 9px;
+  line-height: 1.25;
+}
+
+.cw-ai-tune-hint {
+  margin: 0;
+  color: #8a8799;
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.cw-ai-tune-hint.cw-ai-tune-foot {
+  padding-top: 6px;
+  border-top: 1px solid #f1eff7;
+}
+
 /* 额度状态（Codex CLI） */
 .cw-ai-context-status.quota {
   color: #4c3a91;

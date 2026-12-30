@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ipcMain, type WebContents } from 'electron'
 import { cliChildEnv, refreshCliProxy } from './cliEnv'
+import { codexConfigOverrideArgs } from './aiTuning'
 import { locateBinary, shellCommand } from './cliLocate'
 import type {
   ExternalAgentEvent,
@@ -150,6 +151,8 @@ export function buildExternalAgentArgs(
       'read-only',
       '-c',
       'approval_policy="never"',
+      // 额度调节：默认关闭 Codex 全局的 Fast（priority）档位并可按需降低推理强度
+      ...codexConfigOverrideArgs(),
       ...(selectedModel ? ['-m', selectedModel] : []),
       '-'
     ]

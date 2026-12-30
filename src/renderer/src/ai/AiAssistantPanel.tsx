@@ -9,10 +9,14 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AI_CONTEXT_BUDGETS,
+  AI_EXTRA_CONTEXT_BUDGETS,
+  AI_TUNING_DEFAULTS,
   chatMessageText,
   type AiChatContentPart,
   type AiChatMessage as LlmMessage,
   type AiLiteratureCandidate,
+  type AiTuning,
   type ExternalAgentRuntimeId,
   type ExternalAgentRuntimeInfo,
   type ExternalAgentUsage,
@@ -155,13 +159,15 @@ function buildWorkspaceSystemPrompt(args: {
   query: string
   literatureBlock?: string
   libraryCount?: number
+  /** 当前文献正文随提示词附带的字符预算（由 AI 面板「上下文档位」决定）。 */
+  budget?: number
 }): string {
-  const { paper, pages, mineruMarkdown, query, literatureBlock, libraryCount = 0 } = args
+  const { paper, pages, mineruMarkdown, query, literatureBlock, libraryCount = 0, budget } = args
   const hasSelectedPaper = Boolean(paper.recordId && paper.recordId !== 'workspace')
   const isArticle = paper.kind === 'article'
   const subject = isArticle ? '文章' : '文献'
   const reference = hasSelectedPaper
-    ? buildPaperReference({ paper, pages, ...(mineruMarkdown ? { mineruMarkdown } : {}), query })
+    ? buildPaperReference({ paper, pages, ...(mineruMarkdown ? { mineruMarkdown } : {}), query, ...(budget ? { budget } : {}) })
     : null
   const hasPaperContent = Boolean(reference && (reference.metaLines.length > 0 || reference.hasContent))
   const lines = [
@@ -704,6 +710,38 @@ const QUICK_ACTIONS_ARTICLE: Array<{ id: string; label: string; prompt: string }
 const MAX_HISTORY_MESSAGES = 12
 const AGENT_MODE_KEY = 'citeweave.ai.agent.v1'
 
+/** 额度调节：上下文档位选项（正文随每条提问重新附带，字数越多消耗越大）。 */
+const TUNING_CONTEXT_OPTIONS: Array<{ id: AiTuning['context']; label: string; note: string }> = [
+  { id: 'eco', label: '省额度', note: `${AI_CONTEXT_BUDGETS.eco / 10000} 万字` },
+  { id: 'standard', label: '标准', note: `${AI_CONTEXT_BUDGETS.standard / 10000} 万字` },
+  { id: 'full', label: '完整', note: `${AI_CONTEXT_BUDGETS.full / 10000} 万字` }
+]
+
+/** 额度调节：Codex 服务档位（standard 关闭 Fast 省额度）。 */
+const TUNING_TIER_OPTIONS: Array<{ id: AiTuning['serviceTier']; label: string; note: string }> = [
+  { id: 'standard', label: '标准', note: '省额度（关闭 Fast）' },
+  { id: 'fast', label: 'Fast', note: '约 2x 速度，更耗额度' },
+  { id: 'auto', label: '跟随 Codex', note: '按 config.toml' }
+]
+
+/** 额度调节：Codex 推理强度（越高推理 token 越多）。 */
+const TUNING_EFFORT_OPTIONS: Array<{ id: AiTuning['effort']; label: string; note: string }> = [
+  { id: 'auto', label: '跟随 Codex', note: '按 config.toml' },
+  { id: 'low', label: '低', note: '最快最省' },
+  { id: 'medium', label: '中', note: '均衡' },
+  { id: 'high', label: '高', note: '深入但更耗' }
+]
+
+function tuningSummaryText(tuning: AiTuning): string {
+  const contextLabel = { eco: '省额度', standard: '标准', full: '完整' }[tuning.context]
+  const contextChars = `${AI_CONTEXT_BUDGETS[tuning.context] / 10000} 万字`
+  const tierLabel = { standard: '标准（已关闭 Fast）', fast: 'Fast 快速', auto: '跟随 Codex' }[
+    tuning.serviceTier
+  ]
+  const effortLabel = { auto: '跟随 Codex', low: '低', medium: '中', high: '高' }[tuning.effort]
+  return `上下文 ${contextLabel} ${contextChars} · 档位 ${tierLabel} · 推理强度 ${effortLabel}`
+}
+
 type PaperContext = { pages: string[]; mineruMarkdown?: string; source: 'pdf' | 'mineru' | 'article' }
 
 type ContextState = {
@@ -926,6 +964,12 @@ export default function AiAssistantPanel({
   const [defaultModel, setDefaultModel] = useState('')
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const modelMenuRef = useRef<HTMLSpanElement | null>(null)
+  /** 额度调节（推理强度 / 服务档位 / 上下文档位）：默认值即省额度配置，随后从主进程读取已保存值。 */
+  const [tuning, setTuning] = useState<AiTuning>(() => ({ ...AI_TUNING_DEFAULTS }))
+  const tuningRef = useRef(tuning)
+  tuningRef.current = tuning
+  const [tuningMenuOpen, setTuningMenuOpen] = useState(false)
+  const tuningMenuRef = useRef<HTMLSpanElement | null>(null)
   const [messages, setMessages] = useState<AiChatItem[]>(() => {
     const activeId = getActiveConversationId(scope)
     return activeId ? loadConversationById(scope, activeId) : []
@@ -1104,6 +1148,7 @@ export default function AiAssistantPanel({
     setEditingId(null)
     setEditDraft('')
     setModelMenuOpen(false)
+    setTuningMenuOpen(false)
     contextRef.current = null
     contextPromiseRef.current = null
     setCtxState({ status: 'idle', count: 0 })
@@ -1140,9 +1185,9 @@ export default function AiAssistantPanel({
     setHistoryItems(listConversations(scope))
   }, [historyOpen, scope, convId, messages])
 
-  // 点击历史弹层 / 模型菜单外部时关闭
+  // 点击历史弹层 / 模型菜单 / 额度调节菜单外部时关闭
   useEffect(() => {
-    if (!historyOpen && !modelMenuOpen) return
+    if (!historyOpen && !modelMenuOpen && !tuningMenuOpen) return
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node | null
       if (historyOpen && historyRef.current && target && !historyRef.current.contains(target)) {
@@ -1151,10 +1196,58 @@ export default function AiAssistantPanel({
       if (modelMenuOpen && modelMenuRef.current && target && !modelMenuRef.current.contains(target)) {
         setModelMenuOpen(false)
       }
+      if (
+        tuningMenuOpen &&
+        tuningMenuRef.current &&
+        target &&
+        !tuningMenuRef.current.contains(target)
+      ) {
+        setTuningMenuOpen(false)
+      }
     }
     document.addEventListener('mousedown', onPointerDown)
     return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [historyOpen, modelMenuOpen])
+  }, [historyOpen, modelMenuOpen, tuningMenuOpen])
+
+  // 读取主进程保存的额度调节（所有 Codex CLI 调用共用同一份），并在窗口重新聚焦时同步
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      const getter = window.api?.aiTuningGet
+      if (typeof getter !== 'function') return
+      void getter()
+        .then((value) => {
+          if (!cancelled && value) setTuning(value)
+        })
+        .catch(() => {
+          // 读取失败时保持当前值（默认即省额度配置）
+        })
+    }
+    load()
+    window.addEventListener('focus', load)
+    window.addEventListener('citeweave:ai-tuning-changed', load)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', load)
+      window.removeEventListener('citeweave:ai-tuning-changed', load)
+    }
+  }, [])
+
+  /** 更新额度调节：先本地生效（当前面板立即使用），同时写入主进程供后续所有调用使用。 */
+  const updateTuning = useCallback((patch: Partial<AiTuning>) => {
+    setTuning((current) => ({ ...current, ...patch }))
+    const setter = window.api?.aiTuningSet
+    if (typeof setter !== 'function') return
+    void setter(patch)
+      .then((saved) => {
+        if (saved) setTuning(saved)
+        // 通知其它已挂载的面板（工作区 / 阅读器）同步刷新
+        window.dispatchEvent(new CustomEvent('citeweave:ai-tuning-changed'))
+      })
+      .catch(() => {
+        // 写入失败时界面保留本次选择，下次打开面板会回到已保存值
+      })
+  }, [])
 
   // 工作区切换选中文献时，丢弃上一篇的全文缓存，重新读取当前选中文献
   useEffect(() => {
@@ -1939,6 +2032,12 @@ export default function AiAssistantPanel({
         })
       }
 
+      // 额度调节：按「上下文档位」决定随提示词附带的文献正文与附加文献字符预算
+      const tuningNow = tuningRef.current
+      const contextBudget =
+        AI_CONTEXT_BUDGETS[tuningNow.context] ?? AI_CONTEXT_BUDGETS.standard
+      const extraContextBudget =
+        AI_EXTRA_CONTEXT_BUDGETS[tuningNow.context] ?? AI_EXTRA_CONTEXT_BUDGETS.standard
       let systemPrompt = workspaceMode
         ? buildWorkspaceSystemPrompt({
             paper: paperRef.current,
@@ -1946,14 +2045,17 @@ export default function AiAssistantPanel({
             ...(mineruMarkdown ? { mineruMarkdown } : {}),
             query: text,
             ...(literatureBlock ? { literatureBlock } : {}),
-            libraryCount: libraryItemsRef.current.length
+            libraryCount: libraryItemsRef.current.length,
+            budget: contextBudget
           })
         : buildPaperSystemPrompt({
             paper: paperRef.current,
             pages,
             ...(mineruMarkdown ? { mineruMarkdown } : {}),
             extras: extrasRef.current,
-            query: text
+            query: text,
+            budget: contextBudget,
+            extraBudget: extraContextBudget
           })
       if (!workspaceMode && literatureBlock) {
         systemPrompt += `\n\n${literatureBlock}`
@@ -3791,6 +3893,115 @@ export default function AiAssistantPanel({
                       >
                         更多模型 / 服务商设置…
                       </button>
+                    )}
+                  </div>
+                )}
+              </span>
+              <span className="cw-ai-tune-wrap" ref={tuningMenuRef}>
+                <button
+                  type="button"
+                  className={`cw-ai-tune-btn ${tuningMenuOpen ? 'active' : ''} ${tuning.serviceTier === 'fast' ? 'is-fast' : ''}`}
+                  aria-label="额度调节"
+                  aria-haspopup="menu"
+                  aria-expanded={tuningMenuOpen}
+                  title={`额度调节（${tuningSummaryText(tuning)}）`}
+                  onClick={() =>
+                    setTuningMenuOpen((open) => {
+                      if (!open) {
+                        setModelMenuOpen(false)
+                        setHistoryOpen(false)
+                        setQuickMenuOpen(false)
+                      }
+                      return !open
+                    })
+                  }
+                >
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M4 7h8M16 7h4M4 17h4M12 17h8" />
+                    <circle cx="14" cy="7" r="2" />
+                    <circle cx="10" cy="17" r="2" />
+                  </svg>
+                </button>
+                {tuningMenuOpen && (
+                  <div className="cw-ai-tune-menu" role="menu" aria-label="额度调节">
+                    <div className="cw-ai-tune-head">
+                      <strong>额度调节</strong>
+                      <span>省额度优先</span>
+                    </div>
+                    <div className="cw-ai-tune-section">
+                      <div className="cw-ai-tune-title">文献上下文</div>
+                      <div className="cw-ai-tune-options" role="group" aria-label="文献上下文档位">
+                        {TUNING_CONTEXT_OPTIONS.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={tuning.context === option.id}
+                            className={`cw-ai-tune-option ${tuning.context === option.id ? 'active' : ''}`}
+                            title={`随提示词附带的正文最多 ${option.note}`}
+                            onClick={() => updateTuning({ context: option.id })}
+                          >
+                            <span className="cw-ai-tune-option-label">{option.label}</span>
+                            <small className="cw-ai-tune-option-note">{option.note}</small>
+                          </button>
+                        ))}
+                      </div>
+                      <p className="cw-ai-tune-hint">
+                        每条提问都会把当前文献正文（最多约 {AI_CONTEXT_BUDGETS[tuning.context] / 10000} 万字）重新附带给 AI，选「省额度」可少传正文，回答仍会按问题优先保留相关页。
+                      </p>
+                    </div>
+                    {runtime === 'codex' ? (
+                      <>
+                        <div className="cw-ai-tune-section">
+                          <div className="cw-ai-tune-title">服务档位（Codex）</div>
+                          <div className="cw-ai-tune-options" role="group" aria-label="服务档位">
+                            {TUNING_TIER_OPTIONS.map((option) => (
+                              <button
+                                key={option.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={tuning.serviceTier === option.id}
+                                className={`cw-ai-tune-option ${tuning.serviceTier === option.id ? 'active' : ''}`}
+                                title={`${option.label}：${option.note}`}
+                                onClick={() => updateTuning({ serviceTier: option.id })}
+                              >
+                                <span className="cw-ai-tune-option-label">{option.label}</span>
+                                <small className="cw-ai-tune-option-note">{option.note}</small>
+                              </button>
+                            ))}
+                          </div>
+                          <p className="cw-ai-tune-hint">
+                            {tuning.serviceTier === 'standard'
+                              ? '已关闭 Codex 的 Fast 加速档（priority），按标准档计费，额度更省。'
+                              : tuning.serviceTier === 'fast'
+                                ? 'Fast（priority）约 2 倍速度，但 Codex 会按更高倍率计入额度消耗。'
+                                : '沿用本机 ~/.codex/config.toml 的 service_tier；若那里开了 Fast，额度会消耗更快。'}
+                          </p>
+                        </div>
+                        <div className="cw-ai-tune-section">
+                          <div className="cw-ai-tune-title">推理强度（Codex）</div>
+                          <div className="cw-ai-tune-options" role="group" aria-label="推理强度">
+                            {TUNING_EFFORT_OPTIONS.map((option) => (
+                              <button
+                                key={option.id}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={tuning.effort === option.id}
+                                className={`cw-ai-tune-option ${tuning.effort === option.id ? 'active' : ''}`}
+                                title={`${option.label}：${option.note}`}
+                                onClick={() => updateTuning({ effort: option.id })}
+                              >
+                                <span className="cw-ai-tune-option-label">{option.label}</span>
+                                <small className="cw-ai-tune-option-note">{option.note}</small>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="cw-ai-tune-hint cw-ai-tune-foot">
+                        服务档位与推理强度只对 Codex CLI 运行时生效；当前运行时仅应用上下文档位。
+                      </p>
                     )}
                   </div>
                 )}

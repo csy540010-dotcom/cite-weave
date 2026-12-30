@@ -22,6 +22,7 @@ import type {
   RuntimeQuotaWindow
 } from '../../shared/aiTypes'
 import { cliChildEnv, currentCliProxy } from './cliEnv'
+import { codexConfigOverrideArgs, tuningKey } from './aiTuning'
 import { shellCommand } from './cliLocate'
 import {
   readCodexQuota,
@@ -67,6 +68,8 @@ type ServerState = {
   bin: string
   /** 启动该进程时使用的系统代理地址（用于系统代理切换后自动重启进程） */
   proxyUrl: string | null
+  /** 启动时使用的额度调节（服务档位 / 推理强度），变化后需重启进程才能生效 */
+  tuningKey: string
   child: ChildProcess
   workDir: string
   buffer: string
@@ -446,7 +449,12 @@ function handleMessage(s: ServerState, message: RpcMessage): void {
   }
 }
 
-function attachServer(bin: string, child: ChildProcess, workDir: string): ServerState {
+function attachServer(
+  bin: string,
+  child: ChildProcess,
+  workDir: string,
+  key: string
+): ServerState {
   let settleInit: () => void = () => {}
   let rejectInit: (error: Error) => void = () => {}
   const initialized = new Promise<void>((resolve, reject) => {
@@ -459,6 +467,7 @@ function attachServer(bin: string, child: ChildProcess, workDir: string): Server
   const s: ServerState = {
     bin,
     proxyUrl: currentCliProxy(),
+    tuningKey: key,
     child,
     workDir,
     buffer: '',
@@ -544,9 +553,10 @@ function attachServer(bin: string, child: ChildProcess, workDir: string): Server
 
 async function ensureServer(bin: string): Promise<ServerState> {
   const proxyUrl = currentCliProxy()
+  const key = tuningKey()
   if (state && state.bin === bin && !state.failed && !state.closing) {
-    if (state.proxyUrl !== proxyUrl) {
-      // 系统代理变了（例如用户中途开启 / 关闭代理）：旧进程环境变量已固定，重启才能生效
+    if (state.proxyUrl !== proxyUrl || state.tuningKey !== key) {
+      // 系统代理或额度调节变了（例如关闭 Fast / 改推理强度）：旧进程参数已固定，重启才能生效
       closeServer(state)
     } else {
       if (state.ready) return state
@@ -557,14 +567,19 @@ async function ensureServer(bin: string): Promise<ServerState> {
   }
   if (state) closeServer(state)
   const workDir = mkdtempSync(join(tmpdir(), 'citeweave-codex-'))
-  const child = spawn(shellCommand(bin), ['app-server', '--listen', 'stdio://'], {
-    cwd: workDir,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-    shell: IS_WIN,
-    env: { ...cliChildEnv(), RUST_LOG: process.env.RUST_LOG || 'error' }
-  })
-  const server = attachServer(bin, child, workDir)
+  // -c 覆盖：关闭/开启 Fast（service_tier）与推理强度（model_reasoning_effort）
+  const child = spawn(
+    shellCommand(bin),
+    ['app-server', '--listen', 'stdio://', ...codexConfigOverrideArgs()],
+    {
+      cwd: workDir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      shell: IS_WIN,
+      env: { ...cliChildEnv(), RUST_LOG: process.env.RUST_LOG || 'error' }
+    }
+  )
+  const server = attachServer(bin, child, workDir, key)
   state = server
   try {
     await server.initialized

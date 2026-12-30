@@ -4,6 +4,8 @@
  * 并保留首页/次页；仍有预算时按等间隔补齐，尽量覆盖全文。
  */
 
+import { AI_CONTEXT_BUDGETS, AI_EXTRA_CONTEXT_BUDGETS } from '../../../shared/aiTypes'
+
 export type AiPaperInfo = {
   recordId: string
   /** paper：文献库 PDF 论文；article：文章库/剪藏文章（正文为抓取到的文本，无 PDF 页码）。 */
@@ -32,10 +34,10 @@ export type AiExtraContext = {
 }
 
 /** 附加文献/文件的上下文预算（相对单篇论文较小，按附件数量均分）。 */
-export const EXTRA_CONTEXT_BUDGET = 14000
+export const EXTRA_CONTEXT_BUDGET = AI_EXTRA_CONTEXT_BUDGETS.standard
 
-/** 单次请求随系统提示词附带的论文正文字符上限（约 2–3 万 token 量级的安全值）。 */
-export const PAPER_CONTEXT_BUDGET = 36000
+/** 单次请求随系统提示词附带的论文正文字符上限（标准档；实际预算由 AI 面板「上下文档位」决定）。 */
+export const PAPER_CONTEXT_BUDGET = AI_CONTEXT_BUDGETS.standard
 
 function normalizePages(pages: string[]): string[] {
   return pages.map((page) => (typeof page === 'string' ? page.replace(/\r\n/g, '\n').trim() : ''))
@@ -197,8 +199,18 @@ export function buildPaperSystemPrompt(args: {
   extras?: AiExtraContext[]
   query: string
   budget?: number
+  /** 附加对比文献 / 上传文件的总字符预算（缺省为标准档）。 */
+  extraBudget?: number
 }): string {
-  const { paper, pages, mineruMarkdown, extras = [], query, budget = PAPER_CONTEXT_BUDGET } = args
+  const {
+    paper,
+    pages,
+    mineruMarkdown,
+    extras = [],
+    query,
+    budget = PAPER_CONTEXT_BUDGET,
+    extraBudget = EXTRA_CONTEXT_BUDGET
+  } = args
   const { metaLines: meta, contextBlock } = buildPaperReference({
     paper,
     pages,
@@ -209,7 +221,7 @@ export function buildPaperSystemPrompt(args: {
 
   const extraBlocks: string[] = []
   if (extras.length > 0) {
-    const perExtra = Math.max(2000, Math.floor(EXTRA_CONTEXT_BUDGET / extras.length))
+    const perExtra = Math.max(800, Math.floor(extraBudget / extras.length))
     for (const extra of extras) {
       const block = buildExtraBlock(extra, query, perExtra)
       if (block) extraBlocks.push(block)

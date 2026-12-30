@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cliChildEnv, refreshCliProxy } from './cliEnv'
+import { codexConfigOverrideArgs } from './aiTuning'
 import { locateBinary, shellCommand } from './cliLocate'
 import { stripAnsi } from './externalAgent'
 
@@ -70,6 +71,8 @@ export async function runCliCompletion(options: CliCompletionOptions): Promise<s
     const model = typeof options.model === 'string' ? options.model.trim() : ''
     if (runtime === 'codex') {
       args.push('exec', '--skip-git-repo-check', '-s', 'read-only', '-c', 'approval_policy="never"')
+      // 额度调节：默认关闭 Codex 全局的 Fast（priority）档位并可按需降低推理强度
+      args.push(...codexConfigOverrideArgs())
       if (model) args.push('-m', model)
       // 始终用 -o 落盘最终回答：stdout 里混有 codex 的日志与 token 统计，不能直接当正文
       workDir = mkdtempSync(join(tmpdir(), 'citeweave-cli-'))

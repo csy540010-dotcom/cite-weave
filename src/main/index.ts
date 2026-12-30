@@ -75,6 +75,7 @@ import { registerAiChatHandlers } from './ai/aiChatService'
 import { registerMineruHandlers } from './ai/mineruService'
 import { registerExternalAgentHandlers } from './ai/externalAgent'
 import { registerRuntimeInfoHandlers } from './ai/runtimeInfo'
+import { registerAiTuningHandlers } from './ai/aiTuning'
 import { registerLiteratureSearchHandlers } from './ai/literatureSearch'
 import { registerPdf2zhHandlers } from './pdf2zh/pdf2zhService'
 import { registerCitationHandlers } from './citation/citationService'
@@ -665,6 +666,7 @@ app.whenReady().then(() => {
   registerMineruHandlers()
   registerExternalAgentHandlers()
   registerRuntimeInfoHandlers()
+  registerAiTuningHandlers()
   registerLiteratureSearchHandlers()
   registerPdf2zhHandlers()
   registerCitationHandlers()

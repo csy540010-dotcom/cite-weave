@@ -77,6 +77,7 @@ import type {
   AiChatStartPayload,
   AiChatStreamEvent,
   AiLiteratureSearchResult,
+  AiTuning,
   ExternalAgentEvent,
   ExternalAgentRuntimeId,
   ExternalAgentRuntimeInfo,
@@ -513,6 +514,8 @@ declare global {
       aiRuntimeQuota?: (runtime: ExternalAgentRuntimeId) => Promise<RuntimeQuotaInfo>
       onAiRuntimeQuotaUpdated?: (callback: (info: RuntimeQuotaInfo) => void) => () => void
       aiRuntimeModels?: (runtime: ExternalAgentRuntimeId) => Promise<ExternalRuntimeModelsInfo>
+      aiTuningGet?: () => Promise<AiTuning>
+      aiTuningSet?: (patch: Partial<AiTuning>) => Promise<AiTuning>
       aiSearchLiterature?: (
         query: string,
         limit?: number,
