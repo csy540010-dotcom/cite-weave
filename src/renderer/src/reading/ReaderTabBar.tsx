@@ -22,6 +22,8 @@ type ReaderTabBarProps = {
   homeActive?: boolean
   /** 左侧 home 标签的文案（默认「文献库」；文章库全屏阅读页传「文章库」） */
   homeLabel?: string
+  /** 菜单文案里的名词（默认「文献」；文章库全屏阅读页传「文章」） */
+  noun?: string
   /** 是否显示右侧「全部已打开」下拉菜单（文章库单文档场景可关闭） */
   showMenu?: boolean
   onHome: () => void
@@ -111,6 +113,7 @@ export default function ReaderTabBar({
   activeKey,
   homeActive = false,
   homeLabel = '文献库',
+  noun = '文献',
   showMenu = true,
   onHome,
   onSelect,
@@ -199,8 +202,8 @@ export default function ReaderTabBar({
         <button
           type="button"
           className={`cw-reader-tabmenu-btn ${menuOpen ? 'open' : ''}`}
-          title="全部已打开的文献"
-          aria-label="全部已打开的文献"
+          title={`全部已打开的${noun}`}
+          aria-label={`全部已打开的${noun}`}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((open) => !open)}
@@ -208,9 +211,9 @@ export default function ReaderTabBar({
           <ChevronDownIcon />
         </button>
         {menuOpen && (
-          <div className="cw-reader-tabmenu" role="menu" aria-label="已打开的文献">
+          <div className="cw-reader-tabmenu" role="menu" aria-label={`已打开的${noun}`}>
             <div className="cw-reader-tabmenu-head">
-              <span>已打开的文献</span>
+              <span>已打开的{noun}</span>
               <span>{tabs.length}</span>
             </div>
             <div className="cw-reader-tabmenu-list">
@@ -261,7 +264,7 @@ export default function ReaderTabBar({
                     onCloseAll()
                   }}
                 >
-                  关闭全部文献
+                  关闭全部{noun}
                 </button>
               </div>
             )}

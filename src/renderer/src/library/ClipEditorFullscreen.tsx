@@ -103,6 +103,11 @@ type Props = {
   showLinkImport?: boolean
   showLinkReader?: boolean
   onOpenPlugins?: () => void
+  /** 顶部文章标签栏：与 PDF 阅读器一样支持同时打开多篇文章并切换 */
+  tabs?: ReaderTabInfo[]
+  onSelectTab?: (key: string) => void
+  onCloseTab?: (key: string) => void
+  onCloseAllTabs?: () => void
 }
 
 type FitMode = '' | 'width' | 'page'
@@ -734,6 +739,10 @@ export default function ClipEditorFullscreen({
   onUpdate,
   onClose,
   onOpenSettings,
+  tabs: tabsProp,
+  onSelectTab,
+  onCloseTab,
+  onCloseAllTabs,
   showLauncher = false,
   showLinkImport = false,
   showLinkReader = false,
@@ -973,11 +982,13 @@ export default function ClipEditorFullscreen({
   )
   const createdAtText = formatCreatedAt(record.createdAt)
   const originalText = (record.clipText ?? '').trim()
+  // 原文按空行分段、段内保留换行（列表逐行、缩进与空行都原样保留），避免把原排版拆散。
   const originalParagraphs = originalText
     ? originalText
-        .split(/\n+/)
-        .map((line) => line.trim())
-        .filter(Boolean)
+        .replace(/\r\n/g, '\n')
+        .split(/\n{2,}/)
+        .map((block) => block.replace(/^\n+|\n+$/g, ''))
+        .filter((block) => block.trim())
     : []
   const sourceBits = [record.clipAuthor, record.clipPublishedAt].filter(
     (item): item is string => Boolean(item && item.trim())
@@ -992,7 +1003,7 @@ export default function ClipEditorFullscreen({
   ).replace(/\s+/g, '').length
 
   const tabKey = `clip:${record.id}`
-  const tabs: ReaderTabInfo[] = [
+  const fallbackTabs: ReaderTabInfo[] = [
     {
       key: tabKey,
       recordId: record.id,
@@ -1000,6 +1011,7 @@ export default function ClipEditorFullscreen({
       title: pageTitle || '未命名文章'
     }
   ]
+  const tabs = tabsProp && tabsProp.length > 0 ? tabsProp : fallbackTabs
 
   const openLink = (url: string) => {
     if (!/^https?:\/\//i.test(url)) return
@@ -3141,12 +3153,31 @@ export default function ClipEditorFullscreen({
           tabs={tabs}
           activeKey={tabKey}
           homeLabel="文章库"
-          showMenu={false}
+          noun="文章"
+          showMenu={tabs.length > 1}
           onHome={handleExit}
-          onSelect={() => {
-            /* 单文档阅读页只有一个标签 */
+          onSelect={(key) => {
+            if (key === tabKey) return
+            if (mode === 'edit') flushAutoSave()
+            onSelectTab?.(key)
           }}
-          onClose={handleExit}
+          onClose={(key) => {
+            if (key === tabKey) {
+              if (mode === 'edit') flushAutoSave()
+              if (onCloseTab) onCloseTab(key)
+              else handleExit()
+              return
+            }
+            onCloseTab?.(key)
+          }}
+          onCloseAll={
+            onCloseAllTabs
+              ? () => {
+                  if (mode === 'edit') flushAutoSave()
+                  onCloseAllTabs()
+                }
+              : undefined
+          }
         />
 
         <div className={`cw-reader-toolbar${mode === 'view' ? ' is-pdf' : ''}`}>

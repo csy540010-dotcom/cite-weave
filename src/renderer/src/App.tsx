@@ -1402,6 +1402,8 @@ function App() {
 
   // 文章 / 视频笔记全屏编辑：双击条目或点「全屏编辑」进入，右侧详情栏只做概览。
   const [clipEditorId, setClipEditorId] = useState<string | null>(null)
+  /** 已打开的文章阅读标签（与 PDF 阅读器的文献标签一样可同时打开多篇并切换） */
+  const [clipTabs, setClipTabs] = useState<ReaderTabInfo[]>([])
 
   // --- 文献库阅读器：双击 PDF 才打开，计时与缓存独立于导入记录展示 ---
   const [readerRecordId, setReaderRecordId] = useState<string | null>(null)
@@ -3159,10 +3161,55 @@ function App() {
     setRightSidebarOpen(true)
   }
 
-  /** 文章 / 视频笔记：进入全屏编辑视图（标题、AI 总结、正文/字幕、关键词与标签）。 */
+  /** 文章 / 视频笔记：进入全屏编辑视图（标题、AI 总结、正文/字幕、关键词与标签），并登记到顶部标签栏。 */
   const openClipEditor = (record: LibraryRecord) => {
+    const tabKey = `clip:${record.id}`
+    const tabTitle = (record.metadata?.title || record.name || '未命名文章').trim()
+    setClipTabs((tabs) => {
+      if (tabs.some((tab) => tab.key === tabKey)) {
+        return tabs.map((tab) => (tab.key === tabKey ? { ...tab, title: tabTitle } : tab))
+      }
+      return [
+        ...tabs,
+        { key: tabKey, recordId: record.id, attachmentId: null, title: tabTitle }
+      ]
+    })
     setClipEditorId(record.id)
   }
+
+  /** 切换顶部文章标签：保留其余标签，只切换当前文章。 */
+  const switchClipTab = (key: string) => {
+    const tab = clipTabs.find((item) => item.key === key)
+    if (!tab) return
+    setClipEditorId(tab.recordId)
+  }
+
+  /** 关闭单个文章标签：关掉当前标签时切到相邻标签，没有剩余则回到文章库。 */
+  const closeClipTab = (key: string) => {
+    const index = clipTabs.findIndex((item) => item.key === key)
+    if (index < 0) return
+    const remaining = clipTabs.filter((item) => item.key !== key)
+    setClipTabs(remaining)
+    if (key !== `clip:${clipEditorId ?? ''}`) return
+    const neighbor = remaining[Math.min(index, remaining.length - 1)]
+    if (!neighbor) {
+      setClipEditorId(null)
+      return
+    }
+    setClipEditorId(neighbor.recordId)
+  }
+
+  /** 关闭全部文章标签并回到文章库。 */
+  const closeAllClipTabs = () => {
+    setClipTabs([])
+    setClipEditorId(null)
+  }
+
+  const clipTabInfos: ReaderTabInfo[] = clipTabs.map((tab) => {
+    const record = findRecord(tab.recordId)
+    const title = (record?.metadata?.title || record?.name || tab.title || '未命名文章').trim()
+    return { ...tab, title }
+  })
 
   /** 同一篇文章再次解读：只刷新抓取正文/配图等抓取结果，保留用户改过的标题、摘要、标签与分类。 */
   const mergeReclippedRecord = (
@@ -5382,6 +5429,10 @@ function App() {
               setSettingsSection('ai')
               setSettingsOpen(true)
             }}
+            tabs={clipTabInfos}
+            onSelectTab={switchClipTab}
+            onCloseTab={closeClipTab}
+            onCloseAllTabs={closeAllClipTabs}
             onClose={() => setClipEditorId(null)}
           />
         ) : null
