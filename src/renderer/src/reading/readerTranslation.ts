@@ -235,6 +235,8 @@ type TranslatePayload = {
   text: string
   langpair: string
   engineOrder?: string[]
+  azureKey?: string
+  azureRegion?: string
   deeplApiKey?: string
   deeplPro?: boolean
   baiduAppId?: string
@@ -256,6 +258,8 @@ function buildTranslatePayload(
     text,
     langpair,
     engineOrder: translationEngineOrder(settings.order, allowAi),
+    azureKey: settings.azureKey,
+    azureRegion: settings.azureRegion,
     deeplApiKey: settings.deeplApiKey,
     deeplPro: settings.deeplPro,
     baiduAppId: settings.baiduAppId,
@@ -704,6 +708,8 @@ export async function translateReaderBatch(
         texts: string[]
         langpair: string
         engineOrder?: string[]
+        azureKey?: string
+        azureRegion?: string
         deeplApiKey?: string
         deeplPro?: boolean
         baiduAppId?: string
@@ -722,6 +728,8 @@ export async function translateReaderBatch(
           texts: needRequest.map((entry) => entry.input),
           langpair,
           engineOrder: translationEngineOrder(settings.order, allowAi),
+          azureKey: settings.azureKey,
+          azureRegion: settings.azureRegion,
           deeplApiKey: settings.deeplApiKey,
           deeplPro: settings.deeplPro,
           baiduAppId: settings.baiduAppId,

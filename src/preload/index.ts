@@ -407,6 +407,8 @@ const api = {
     text: string
     langpair: string
     engineOrder?: string[]
+    azureKey?: string
+    azureRegion?: string
     deeplApiKey?: string
     deeplPro?: boolean
     baiduAppId?: string
@@ -425,6 +427,8 @@ const api = {
     text: string
     langpair: string
     engineOrder?: string[]
+    azureKey?: string
+    azureRegion?: string
     deeplApiKey?: string
     deeplPro?: boolean
     baiduAppId?: string
@@ -443,6 +447,8 @@ const api = {
     texts: string[]
     langpair: string
     engineOrder?: string[]
+    azureKey?: string
+    azureRegion?: string
     deeplApiKey?: string
     deeplPro?: boolean
     baiduAppId?: string

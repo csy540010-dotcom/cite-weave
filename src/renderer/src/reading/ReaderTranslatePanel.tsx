@@ -66,6 +66,8 @@ type Pdf2zhApi = {
     api?: { baseURL: string; apiKey: string; model: string; runtime?: 'codex' | 'claude' }
     translationConfig?: {
       order?: string[]
+      azureKey?: string
+      azureRegion?: string
       deeplApiKey?: string
       deeplPro?: boolean
       baiduAppId?: string
@@ -224,6 +226,8 @@ export default function ReaderTranslatePanel({
           api: ai,
           translationConfig: {
             order: translationEngineOrder(settings.order, allowAi),
+            azureKey: settings.azureKey,
+            azureRegion: settings.azureRegion,
             deeplApiKey: settings.deeplApiKey,
             deeplPro: settings.deeplPro,
             baiduAppId: settings.baiduAppId,

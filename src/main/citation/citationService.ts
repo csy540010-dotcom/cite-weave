@@ -10,18 +10,19 @@ import { app, ipcMain, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { bibliographyBookmarkName } from '../../shared/citationBookmark'
-import type {
-  CitationClusterInput,
-  CitationConvertResult,
-  CitationDocumentState,
-  CitationMarkerMode,
-  CitationMergeMode,
-  CitationPickerOptions,
-  CitationRecordInput,
-  CitationSettings,
-  CitationStyleSummary,
-  DocumentCitation,
-  DocumentCitationResult
+import {
+  DEFAULT_CITATION_HOTKEY,
+  type CitationClusterInput,
+  type CitationConvertResult,
+  type CitationDocumentState,
+  type CitationMarkerMode,
+  type CitationMergeMode,
+  type CitationPickerOptions,
+  type CitationRecordInput,
+  type CitationSettings,
+  type CitationStyleSummary,
+  type DocumentCitation,
+  type DocumentCitationResult
 } from '../../shared/citationTypes'
 import { formatCitations, formatCslClusters, toCslItem } from './cslEngine'
 import { enqueueCitation } from './insertQueue'
@@ -60,6 +61,7 @@ const RECOMMENDED_STYLE_IDS = [
 const DEFAULT_SETTINGS: CitationSettings = {
   styleId: 'china-national-standard-gb-t-7714-2015-numeric',
   locale: 'zh-CN',
+  hotkey: DEFAULT_CITATION_HOTKEY,
   superscript: true,
   markerMode: 'style',
   mergeSuperscript: true,
@@ -103,6 +105,10 @@ export function getCitationSettings(): CitationSettings {
     return {
       styleId: parsed.styleId || DEFAULT_SETTINGS.styleId,
       locale: parsed.locale || DEFAULT_SETTINGS.locale,
+      hotkey:
+        typeof parsed.hotkey === 'string' && parsed.hotkey.trim()
+          ? parsed.hotkey.trim()
+          : DEFAULT_SETTINGS.hotkey,
       markerMode: normalizeMarkerMode(parsed.markerMode),
       superscript: typeof parsed.superscript === 'boolean' ? parsed.superscript : true,
       mergeSuperscript:
@@ -520,9 +526,13 @@ export function registerCitationHandlers(): void {
   ipcMain.handle('citation:search-library', (_event, keyword?: string) =>
     searchLibrarySnapshot(keyword)
   )
-  ipcMain.handle('citation:hotkey', (_event, accelerator?: string) =>
-    accelerator ? registerCitationHotkey(accelerator) : getCitationHotkeyStatus()
-  )
+  ipcMain.handle('citation:hotkey', (_event, accelerator?: string) => {
+    if (!accelerator) return getCitationHotkeyStatus()
+    const result = registerCitationHotkey(accelerator)
+    // 只有注册成功才写入设置，避免把被占用的键记成当前键。
+    if (result.registered) saveCitationSettings({ hotkey: result.accelerator })
+    return result
+  })
   ipcMain.handle(
     'citation:open-picker',
     async (_event, options?: Partial<CitationPickerOptions>) => {

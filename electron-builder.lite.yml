@@ -1,0 +1,105 @@
+# 精简版安装包：不含内置 pdf2zh（Python）全文翻译运行时，体积更小；其余功能与标准版一致。
+appId: com.citeweave.app
+productName: cite-weave
+# 只保留界面实际使用的语言包（Electron 默认带 50 多个 locale，约 50 MB）
+electronLanguages:
+  - zh-CN
+  - en-US
+# 安装包使用最高压缩等级（LZMA），生成耗时略长但体积更小
+compression: maximum
+afterPack: ./scripts/afterPack.cjs
+directories:
+  buildResources: build
+files:
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
+  - resources/**
+  - LICENSE
+  - THIRD_PARTY_LICENSES.md
+  - ACKNOWLEDGEMENTS.md
+  - licenses/**
+  - '!.acceptance/**'
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # 内置 pdf2zh 运行时（Python + 依赖约 640MB）走 extraResources，不进 asar；
+  # 字体/版面模型/ cmap 不随包分发，首次翻译时由 BabelDOC 按需下载到用户数据目录
+  - '!resources/pdf2zh-runtime/**'
+  # 以下依赖仅在渲染进程使用，已由 Vite 打包进 out/renderer，运行期不需要再带一份
+  - '!node_modules/katex/**'
+  - '!node_modules/codemirror/**'
+  - '!node_modules/@codemirror/**'
+  - '!node_modules/@lezer/**'
+  # pdfjs-dist 主进程只用到 legacy/build/pdf.mjs（及其 worker）与 cmaps / standard_fonts；
+  # 渲染端已打包自己的 worker。剔除现代构建、web、types、wasm、sourcemap 等约 31 MB
+  - '!node_modules/pdfjs-dist/build/**'
+  - '!node_modules/pdfjs-dist/web/**'
+  - '!node_modules/pdfjs-dist/types/**'
+  - '!node_modules/pdfjs-dist/wasm/**'
+  - '!node_modules/pdfjs-dist/image_decoders/**'
+  - '!node_modules/pdfjs-dist/iccs/**'
+  - '!node_modules/pdfjs-dist/legacy/web/**'
+  - '!node_modules/pdfjs-dist/legacy/image_decoders/**'
+  - '!node_modules/pdfjs-dist/legacy/build/*.map'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.min.mjs'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.renderer*'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.sandbox*'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.d.mts'
+asarUnpack:
+  - resources/**
+  # 原生 Tesseract CLI（exe + DLL + tessdata + configs）与 Poppler 工具需从磁盘执行
+  - resources/tesseract/**
+  - resources/poppler/**
+  - node_modules/@napi-rs/canvas/**
+win:
+  executableName: cite-weave
+# Microsoft Store MSIX 提交用配置：身份值来自 Partner Center「产品标识」。
+# 只有显式执行 `--win appx` 时才会生成 MSIX，不影响常规 NSIS 安装包与默认 win 目标。
+appx:
+  identityName: 34996516.CiteWeave
+  publisher: CN=530011F3-1E2B-487F-B734-1CB368A1352D
+  publisherDisplayName: 句子
+  applicationId: CiteWeave
+  displayName: Cite Weave
+  backgroundColor: '#F5EEDD'
+  languages:
+    - zh-CN
+    - en-US
+  capabilities:
+    - runFullTrust
+    - internetClient
+  artifactName: cite-weave-${version}.appx
+nsis:
+  # 关闭一键静默安装，改为向导式安装并允许用户选择安装路径
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: ${name}-${version}-setup-lite.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+mac:
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    - NSCameraUsageDescription: Application requests access to the device's camera.
+    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+  notarize: false
+dmg:
+  artifactName: ${name}-${version}.${ext}
+linux:
+  target:
+    - AppImage
+    - snap
+    - deb
+  maintainer: electronjs.org
+  category: Utility
+appImage:
+  artifactName: ${name}-${version}.${ext}
+npmRebuild: false
+

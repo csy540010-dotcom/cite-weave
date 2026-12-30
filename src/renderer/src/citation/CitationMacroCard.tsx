@@ -126,7 +126,7 @@ export default function CitationMacroCard({ onNotice }: Props): JSX.Element {
         <div className="citation-macro-body">
           <p className="citation-macro-desc">
             只读检测，不会改动你的 Office 配置。宏只是可选增强 —— 不装也能用全局快捷键
-            Ctrl+Alt+Shift+C 在文档里选文献。
+            Ctrl+Alt+I（可在「引用」页自定义）在文档里选文献。
           </p>
 
           <div className="citation-macro-head-side">

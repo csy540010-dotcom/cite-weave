@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import MenuSelect from '../components/MenuSelect'
+import { DEFAULT_CITATION_HOTKEY } from '../../../shared/citationTypes'
 import type {
   CitationCatalogEntry,
   CitationClusterInput,
@@ -129,6 +130,7 @@ export default function CitationWorkbench({ records, onImportToLibrary }: Props)
   const [settings, setSettings] = useState<CitationSettings>({
     styleId: 'china-national-standard-gb-t-7714-2015-numeric',
     locale: 'zh-CN',
+    hotkey: DEFAULT_CITATION_HOTKEY,
     superscript: true,
     markerMode: 'style',
     mergeSuperscript: true,
@@ -153,7 +155,7 @@ export default function CitationWorkbench({ records, onImportToLibrary }: Props)
   const [catalog, setCatalog] = useState<CitationCatalogEntry[]>([])
   const [catalogKeyword, setCatalogKeyword] = useState('')
   const [catalogLoading, setCatalogLoading] = useState(false)
-  const [hotkey, setHotkey] = useState('Ctrl+Alt+Shift+C')
+  const [hotkey, setHotkey] = useState(DEFAULT_CITATION_HOTKEY)
   const [hotkeyReady, setHotkeyReady] = useState(true)
   const [hotkeyHint, setHotkeyHint] = useState('')
   const [macroHelperEnabled, setMacroHelperEnabled] = useState(false)
@@ -776,7 +778,12 @@ export default function CitationWorkbench({ records, onImportToLibrary }: Props)
                 className={`citation-hotkey-input${hotkeyReady ? '' : ' is-unavailable'}`}
                 value={hotkey}
                 onChange={(event) => setHotkey(event.target.value)}
-                onBlur={() => void applyHotkey(hotkey)}
+                onBlur={() => {
+                  if (hotkey.trim() !== settings.hotkey) void applyHotkey(hotkey)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                }}
                 title="在 Word / WPS 中按下即可弹出选文献窗；改完按回车或点击别处生效"
               />
               {!hotkeyReady && (
@@ -787,6 +794,19 @@ export default function CitationWorkbench({ records, onImportToLibrary }: Props)
                   onClick={() => void applyHotkey(hotkey)}
                 >
                   被占用，点此重试
+                </button>
+              )}
+              {hotkey !== DEFAULT_CITATION_HOTKEY && (
+                <button
+                  type="button"
+                  className="citation-hotkey-hint"
+                  title={`恢复默认快捷键 ${DEFAULT_CITATION_HOTKEY}`}
+                  onClick={() => {
+                    setHotkey(DEFAULT_CITATION_HOTKEY)
+                    void applyHotkey(DEFAULT_CITATION_HOTKEY)
+                  }}
+                >
+                  恢复默认
                 </button>
               )}
             </label>

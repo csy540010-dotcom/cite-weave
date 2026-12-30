@@ -269,12 +269,29 @@ export type CitationConvertResult = {
   total: number
 }
 
+/** 文档内选文献的默认全局快捷键。 */
+export const DEFAULT_CITATION_HOTKEY = 'Ctrl+Alt+I'
+
+/**
+ * 默认快捷键被占用时依次尝试的候选键。
+ * 前两个保持「Ctrl+Alt+字母」的顺手组合，后面的组合键冲突概率更低。
+ */
+export const CITATION_HOTKEY_FALLBACKS = [
+  'Ctrl+Alt+I',
+  'Ctrl+Alt+Shift+I',
+  'Ctrl+Alt+C',
+  'Ctrl+Alt+Shift+C',
+  'Ctrl+Shift+Alt+V'
+]
+
 /** 引用工作台设置。 */
 export type CitationSettings = {
   /** 当前使用的样式 ID。 */
   styleId: string
   /** 渲染语言（CSL locale）。 */
   locale: string
+  /** 文档内选文献的全局快捷键（Electron accelerator）。 */
+  hotkey: string
   /** 数字型样式下是否使用上标（旧字段，保留兼容；以 markerMode 为准）。 */
   superscript: boolean
   /** 正文角标样式：跟随期刊样式 / 上标 / 方括号等。 */

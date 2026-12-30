@@ -192,12 +192,13 @@ export function getAgentSettings(): AgentSettings {
   if (settings) return settings
   try {
     const raw = JSON.parse(readFileSync(settingsFile(), 'utf8')) as Partial<AgentSettings>
+    // 默认关闭：外部智能体（Claude Code / Codex / MCP 客户端）必须由用户显式开启后才能访问文献库。
     settings = {
-      enabled: raw.enabled !== false,
-      writesEnabled: raw.writesEnabled !== false
+      enabled: raw.enabled === true,
+      writesEnabled: raw.writesEnabled === true
     }
   } catch {
-    settings = { enabled: true, writesEnabled: true }
+    settings = { enabled: false, writesEnabled: false }
   }
   return settings
 }

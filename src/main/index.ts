@@ -359,6 +359,8 @@ type TranslateTitlePayload = {
   text: string
   langpair: string
   engineOrder?: string[]
+  azureKey?: string
+  azureRegion?: string
   deeplApiKey?: string
   deeplPro?: boolean
   baiduAppId?: string
@@ -382,6 +384,8 @@ function registerTranslationHandlers(): void {
         : undefined
     const result = await translateText(payload.text, langpair, {
       order,
+      azureKey: payload.azureKey,
+      azureRegion: payload.azureRegion,
       deeplApiKey: payload.deeplApiKey,
       deeplPro: payload.deeplPro,
       baiduAppId: payload.baiduAppId,
@@ -404,6 +408,8 @@ function registerTranslationHandlers(): void {
         : undefined
     return translateTexts(texts, langpair, {
       order,
+      azureKey: payload?.azureKey,
+      azureRegion: payload?.azureRegion,
       deeplApiKey: payload?.deeplApiKey,
       deeplPro: payload?.deeplPro,
       baiduAppId: payload?.baiduAppId,

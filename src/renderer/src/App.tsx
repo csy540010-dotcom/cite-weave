@@ -3112,6 +3112,8 @@ function App() {
       text,
       langpair,
       engineOrder: translationSettings.order,
+      azureKey: translationSettings.azureKey,
+      azureRegion: translationSettings.azureRegion,
       deeplApiKey: translationSettings.deeplApiKey,
       deeplPro: translationSettings.deeplPro,
       baiduAppId: translationSettings.baiduAppId,

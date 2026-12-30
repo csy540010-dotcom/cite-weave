@@ -1,5 +1,14 @@
 # Cite Weave
-一个开源的知识管理与文献研究平台。
+
+[![Release](https://img.shields.io/github/v/release/csy540010-dotcom/cite-weave?color=6f5bd6)](https://github.com/csy540010-dotcom/cite-weave/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/csy540010-dotcom/cite-weave/total?color=4caf50)](https://github.com/csy540010-dotcom/cite-weave/releases)
+[![License](https://img.shields.io/github/license/csy540010-dotcom/cite-weave?color=blue)](./LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](#下载安装windows-x64)
+
+一个开源的知识管理与文献研究平台：**文献管理 · PDF 阅读批注 · 知识笔记 · 网页采集 · 学术写作与引用 · AI 助手**。
+
+> 关键词：文献管理软件、文献阅读器、PDF 批注、Zotero 开源替代、EndNote 替代、Word / WPS 引用插件、参考文献格式（GB/T 7714、APA、IEEE）、论文写作排版、PDF 全文翻译、知识管理、笔记软件、Windows 开源软件。
+
 ## 项目愿景
 连接文献、笔记、网页与AI，帮助用户建立自己的知识网络。
 ##  核心方向
@@ -9,6 +18,16 @@
 - 网页内容采集
 - AI 知识助手
 - 开放插件生态
+
+## 主要功能
+
+- **文献管理**：PDF / DOI / 标识符 / BibTeX 等导入，中文文献数据源，期刊指标，分类、标签与回收站
+- **PDF 阅读与批注**：高亮 / 下划线 / 区域 / 文本框（WPS 风格，拖控点只换行、整框调字号）、双栏阅读、截图问 AI、沉浸阅读
+- **文章库与知识整理**：网页 / 公众号文章抓取与解读；随记（独立笔记管理页 + 阅读器侧栏 + 全局快捷键浮窗）
+- **学术写作**：模板选择 → 大纲与模板分区联动 → 按大纲排版 / 大纲跟随；Typst / Tectonic 排版工作室；导出 Word / PDF / LaTeX
+- **引用工作台**：Zotero 官方 CSL 样式、Word / WPS 零安装引用联动、交叉引用、文档内选文献全局快捷键（默认 `Ctrl+Alt+I`）
+- **翻译**：划词 / 全文对照 / 整篇 PDF 翻译；免费引擎 Google → Bing → MyMemory 自动回退，另支持 DeepL、百度、有道、Azure 官方通道与 AI 翻译（需自备 Key）
+- **AI 助手与插件**：内置模型或本机 Codex / Claude / Gemini CLI；本地连接器与 MCP 默认关闭，需手动开启
 ## 正在开发中
 
 当前为 **v1.0.0 首个公开测试版（Windows x64）**：学术写作模块仍在持续完善；安卓端与 macOS 版暂未发布。
@@ -19,12 +38,19 @@
 
 前往 [GitHub Releases](https://github.com/csy540010-dotcom/cite-weave/releases/latest) 下载：
 
-- `cite-weave-1.0.0-setup.exe`（约 346 MB；安装后约占 1.2 GB 磁盘空间）
+- `cite-weave-1.0.0-setup.exe`（标准版，约 346 MB；安装后约占 1.2 GB 磁盘空间，含 PDF 全文翻译运行时）
+- `cite-weave-1.0.0-setup-lite.exe`（精简版，约 188 MB；不含 PDF 全文翻译运行时，其余功能一致）
 - 系统要求：Windows 10 / 11 x64
 - 向导式安装，可自行选择安装路径（默认安装到当前用户目录，无需管理员权限）
-- SHA-256（v1.0.0）：`8f478f146a632317aa11a111d2cf8427420c4a52547dc39e6959535ee7aff5ea`
+- SHA-256（v1.0.0 标准版）：`ba953d3f005c76835c9d094cebcd3bfd5037d104a19985d87d23311a6572c9ce`
+- SHA-256（v1.0.0 精简版）：`fe9621277d8bc09ff1343ee95531213ef538a8cb83bcff8a7e6a7349753734c7`
+- 国内下载较慢时，可使用第三方 GitHub 加速代理（非本项目维护，请下载后核对上面的 SHA-256）：
+  - <https://gh-proxy.com/https://github.com/csy540010-dotcom/cite-weave/releases/download/v1.0.0/cite-weave-1.0.0-setup.exe>
+  - <https://ghproxy.net/https://github.com/csy540010-dotcom/cite-weave/releases/download/v1.0.0/cite-weave-1.0.0-setup.exe>
+  - 把链接中的 `cite-weave-1.0.0-setup.exe` 换成 `cite-weave-1.0.0-setup-lite.exe` 即可加速下载精简版
 - 当前安装包**未做代码签名**，首次运行 Windows SmartScreen 会提示「未知发布者」，
   点「更多信息 → 仍要运行」即可；请只从本仓库 Release 下载并核对上面的 SHA-256。
+- 安装包**不包含任何用户数据、账号或密钥**，安装后是全新空白软件；文献库与设置只保存在本机用户目录。
 - 全文翻译所需版式/字体模型不随包分发，首次使用时会按需下载；AI 功能需在「设置 → AI」中配置自己的模型接口。
 
 ## 当前的开发方向：PDF阅读功能
@@ -43,7 +69,7 @@
 - **交叉引用**：参考文献条目带书签，交叉引用以 Word 原生 REF 域写入，
   参考文献重排后编号自动同步（支持 Word 的「交叉引用」对话框）。
 - **在文档里当场选文献**（对齐 EndNote CWYW 的交互模型）：
-  - Word / WPS 内按全局快捷键（默认 `Ctrl+Alt+Shift+C`，可在「引用」页自定义），
+  - Word / WPS 内按全局快捷键（默认 `Ctrl+Alt+I`，被占用时自动换用候选键，也可在「引用」页自定义），
     立即弹出 CiteWeave 置顶小窗，搜索文献库 → 勾选 → 预览引文 → 「插入到文档」，
     引用直接落在 Word 光标处，数字制样式自动上标编号；
   - Word / WPS **零安装**：不装 COM 加载项、不写注册表，因此不会像 EndNote 插件那样

@@ -985,7 +985,8 @@ function AiContent() {
           <strong>外部智能体访问（本地 CLI / MCP）</strong>
           <span>
             允许 Claude Code、Codex 等外部智能体在本机检索文献库、逐页读
-            PDF、写回笔记；数据只在本机回环地址内传输，不经过云端。
+            PDF、写回笔记；数据只在本机回环地址内传输，不经过云端。默认关闭，
+            需要时手动开启，开启后仅本机已授权令牌的请求可用。
           </span>
         </div>
         <div className="settings-ai-row">
@@ -1149,6 +1150,8 @@ function TranslationContent() {
         text: testText,
         langpair: 'en|zh-CN',
         engineOrder: settings.order,
+        azureKey: settings.azureKey,
+        azureRegion: settings.azureRegion,
         deeplApiKey: settings.deeplApiKey,
         deeplPro: settings.deeplPro,
         baiduAppId: settings.baiduAppId,
@@ -1199,7 +1202,15 @@ function TranslationContent() {
       </div>
       <div className="settings-translation-engines">
         <div className="settings-translation-title">引擎优先级（越靠前越先尝试）</div>
-        {TRANSLATION_ENGINES.map((engine) => {
+        {[...TRANSLATION_ENGINES]
+          .sort((a, b) => {
+            const rank = (id: TranslationEngineId): number => {
+              const index = settings.order.indexOf(id)
+              return index < 0 ? Number.MAX_SAFE_INTEGER : index
+            }
+            return rank(a.id) - rank(b.id)
+          })
+          .map((engine) => {
           const enabled = settings.order.includes(engine.id)
           const index = settings.order.indexOf(engine.id)
           return (
@@ -1230,6 +1241,24 @@ function TranslationContent() {
                     ↓
                   </button>
                 </span>
+              )}
+              {engine.id === 'azure' && enabled && (
+                <div className="settings-engine-keys">
+                  <input
+                    className="settings-field-input"
+                    type="password"
+                    value={settings.azureKey}
+                    placeholder="Azure 订阅密钥"
+                    onChange={(event) => update({ azureKey: event.target.value })}
+                  />
+                  <input
+                    className="settings-field-input"
+                    type="text"
+                    value={settings.azureRegion}
+                    placeholder="区域（如 eastasia，全球资源可留空）"
+                    onChange={(event) => update({ azureRegion: event.target.value })}
+                  />
+                </div>
               )}
               {engine.id === 'deepl' && enabled && (
                 <div className="settings-engine-keys">

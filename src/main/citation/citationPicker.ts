@@ -3,23 +3,24 @@
  *
  * 交互模型对齐 EndNote CWYW：Word 侧只放一个触发器，选择界面在独立进程里弹出，
  * 选中后写回 Word 光标处。两种触发方式：
- * - 全局快捷键（默认 Ctrl+Alt+Shift+C）：Word 里零安装，按下即弹窗；
+ * - 全局快捷键（默认 Ctrl+Alt+I，被占用时自动尝试候选键）：Word 里零安装，按下即弹窗；
  * - 可选 VBA 宏：调用本地连接器的 /macro/pick，由宏自己写入文档（避免与 COM 抢占 Word 线程）。
  */
 import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type {
-  CitationPickerOptions,
-  CitationPickerSubmit,
-  CitationRecordInput,
-  CitationSnapshotRecord
+import {
+  DEFAULT_CITATION_HOTKEY,
+  type CitationPickerOptions,
+  type CitationPickerSubmit,
+  type CitationRecordInput,
+  type CitationSnapshotRecord
 } from '../../shared/citationTypes'
 import { getCitationSettings } from './citationService'
 import { toCslItem } from './cslEngine'
 import { getLibrarySnapshot } from './librarySnapshot'
 import { buildCitationFieldCode } from './wordBridge'
 
-export const DEFAULT_HOTKEY = 'Ctrl+Alt+Shift+C'
+export const DEFAULT_HOTKEY = DEFAULT_CITATION_HOTKEY
 
 export type PickerResult = {
   records: CitationRecordInput[]
@@ -232,12 +233,13 @@ export function registerCitationHotkey(accelerator?: string): {
   message?: string
 } {
   const target = (accelerator ?? hotkeyAccelerator).trim() || DEFAULT_HOTKEY
-  // 只注销本模块自己注册过的快捷键，避免影响应用内其它全局快捷键。
-  if (hotkeyAccelerator && hotkeyAccelerator !== target) {
+  if (target === hotkeyAccelerator) {
     try {
-      globalShortcut.unregister(hotkeyAccelerator)
+      if (globalShortcut.isRegistered(target)) {
+        return { accelerator: target, registered: true }
+      }
     } catch {
-      // 未注册过时忽略。
+      // 查询失败时按未注册处理，继续走注册流程。
     }
   }
   let registered = false
@@ -248,11 +250,20 @@ export function registerCitationHotkey(accelerator?: string): {
     })
     if (!registered) {
       message = `快捷键 ${target} 注册失败，可能被其它软件占用。`
-    } else {
-      hotkeyAccelerator = target
     }
   } catch (error) {
     message = error instanceof Error ? error.message : '快捷键注册失败。'
+  }
+  if (registered) {
+    // 注册成功后再注销旧键，失败时保留原快捷键继续可用。
+    if (hotkeyAccelerator && hotkeyAccelerator !== target) {
+      try {
+        globalShortcut.unregister(hotkeyAccelerator)
+      } catch {
+        // 未注册过时忽略。
+      }
+    }
+    hotkeyAccelerator = target
   }
   return { accelerator: target, registered, message: message || undefined }
 }

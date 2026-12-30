@@ -9,5 +9,5 @@ export const OFFICIAL_PLUGIN_DESCRIPTIONS: Record<string, string> = {
   [OFFICIAL_PLUGIN_IDS.linkReader]:
     '粘贴文章或视频链接，自动读取正文与视频字幕，由 AI 生成总结（视频笔记生成视频总结）并保存到文章库；与内置浏览器「文章抓取」相同的解读效果，但不需要打开浏览器。',
   [OFFICIAL_PLUGIN_IDS.desktopLauncher]: '把常用程序映射到右侧边栏，随时切换。',
-  [OFFICIAL_PLUGIN_IDS.citationMacroHelper]: '检测 Word / WPS 宏，支持 Ctrl+Alt+Shift+C 在文档里选文献。'
+  [OFFICIAL_PLUGIN_IDS.citationMacroHelper]: '检测 Word / WPS 宏，支持全局快捷键在文档里选文献。'
 }

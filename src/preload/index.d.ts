@@ -224,6 +224,8 @@ declare global {
         text: string
         langpair: string
         engineOrder?: string[]
+        azureKey?: string
+        azureRegion?: string
         deeplApiKey?: string
         deeplPro?: boolean
         baiduAppId?: string
@@ -240,6 +242,8 @@ declare global {
         text: string
         langpair: string
         engineOrder?: string[]
+        azureKey?: string
+        azureRegion?: string
         deeplApiKey?: string
         deeplPro?: boolean
         baiduAppId?: string
@@ -256,6 +260,8 @@ declare global {
         texts: string[]
         langpair: string
         engineOrder?: string[]
+        azureKey?: string
+        azureRegion?: string
         deeplApiKey?: string
         deeplPro?: boolean
         baiduAppId?: string
@@ -279,6 +285,8 @@ declare global {
         api?: { baseURL: string; apiKey: string; model: string; runtime?: 'codex' | 'claude' }
         translationConfig?: {
           order?: string[]
+          azureKey?: string
+          azureRegion?: string
           deeplApiKey?: string
           deeplPro?: boolean
           baiduAppId?: string

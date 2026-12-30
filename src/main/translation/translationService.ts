@@ -4,6 +4,7 @@
  * 现有实现只接了 MyMemory（免费、无需 Key）；本模块扩展为多引擎：
  *   - google：Google Translate 免登录端点（无需 Key），含 googleapis / google.com / google.cn 多端点
  *   - bing：Bing 翻译免登录网页接口（无需 Key），国内可直连
+ *   - azure：Azure AI Translator 官方接口（需要订阅密钥，可选区域；即官方 Bing 翻译通道）
  *   - mymemory：MyMemory（无需 Key）
  *   - deepl：DeepL API（需要 apiKey）
  *   - baidu：百度翻译开放平台（需要 apiKey 作为 appid + secret）
@@ -20,11 +21,15 @@
 import * as electronModule from 'electron'
 import { runCliCompletion } from '../ai/cliRuntime'
 
-export type TranslationEngineId = 'google' | 'bing' | 'mymemory' | 'deepl' | 'baidu' | 'youdao' | 'ai'
+export type TranslationEngineId = 'google' | 'bing' | 'azure' | 'mymemory' | 'deepl' | 'baidu' | 'youdao' | 'ai'
 
 export type TranslationConfig = {
   /** 引擎优先顺序（id 列表），未列出的引擎不会被尝试。 */
   order?: TranslationEngineId[]
+  /** Azure AI Translator 订阅密钥。 */
+  azureKey?: string
+  /** Azure 资源区域（如 eastasia；全球资源可留空）。 */
+  azureRegion?: string
   /** DeepL API Key。 */
   deeplApiKey?: string
   deeplPro?: boolean
@@ -374,6 +379,46 @@ async function translateBing(text: string, langpair: string): Promise<Translatio
   return { translatedText: joinTranslatedParts(parts, langpair), source: 'Bing', engine: 'bing' }
 }
 
+// ---------- Azure AI Translator（官方 Bing 翻译通道，需要订阅密钥） ----------
+function azureTargetLang(target: string): string {
+  const lower = target.toLowerCase()
+  if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-hans') return 'zh-Hans'
+  if (lower === 'zh-tw' || lower === 'zh-hk' || lower === 'zh-hant') return 'zh-Hant'
+  return target
+}
+
+async function translateAzure(
+  text: string,
+  langpair: string,
+  config: TranslationConfig
+): Promise<TranslationOutcome> {
+  const key = (config.azureKey || '').trim()
+  if (!key) throw new Error('未配置 Azure 翻译密钥')
+  const region = (config.azureRegion || '').trim()
+  const { source, target } = parseLangpair(langpair)
+  const params = new URLSearchParams({ 'api-version': '3.0', to: azureTargetLang(target) })
+  if (source !== 'auto') params.set('from', source)
+  const headers: Record<string, string> = {
+    'Ocp-Apim-Subscription-Key': key,
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  }
+  // 区域资源必须带区域请求头；全球资源（Global）可不填。
+  if (region) headers['Ocp-Apim-Subscription-Region'] = region
+  const data = await fetchJsonOrThrow(
+    `https://api.cognitive.microsofttranslator.com/translate?${params.toString()}`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify([{ Text: text }])
+    }
+  ) as Array<{ translations?: Array<{ text?: string }> }>
+  const translated =
+    (Array.isArray(data) ? data[0]?.translations?.[0]?.text?.trim() ?? '' : '') || ''
+  if (!translated) throw new Error('翻译服务未返回有效译文')
+  return { translatedText: translated, source: 'Azure 翻译', engine: 'azure' }
+}
+
 // ---------- MyMemory ----------
 /**
  * MyMemory 对带换行/多行的输入会按片段重复拼出译文（如整句译文后再追加半句），
@@ -628,6 +673,7 @@ type EngineRunner = (text: string, langpair: string, config: TranslationConfig) 
 const ENGINE_RUNNERS: Record<TranslationEngineId, EngineRunner> = {
   google: translateGoogle,
   bing: translateBing,
+  azure: translateAzure,
   mymemory: translateMyMemory,
   deepl: translateDeepL,
   baidu: translateBaidu,
@@ -638,6 +684,7 @@ const ENGINE_RUNNERS: Record<TranslationEngineId, EngineRunner> = {
 export const TRANSLATION_ENGINE_LABELS: Record<TranslationEngineId, string> = {
   google: 'Google 翻译',
   bing: 'Bing 翻译',
+  azure: 'Azure 翻译（官方 Bing）',
   mymemory: 'MyMemory',
   deepl: 'DeepL',
   baidu: '百度翻译',
