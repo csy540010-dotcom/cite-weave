@@ -2150,6 +2150,7 @@
 /* 高亮两端加粗手柄：拖动伸长 / 缩短 / 跨行 */
 .cw-reader-annotation-frame.is-highlight-frame {
   background: rgba(91, 141, 239, 0.035);
+  cursor: ew-resize;
 }
 
 .cw-reader-annotation-end {
@@ -2161,7 +2162,7 @@
   background: #3f7cf5;
   box-shadow: 0 0 0 1.5px #ffffff, 0 1px 5px rgba(20, 40, 80, 0.32);
   box-sizing: border-box;
-  cursor: move;
+  cursor: ew-resize;
   pointer-events: auto;
   touch-action: none;
   transform: translateX(-50%);
@@ -2172,7 +2173,7 @@
 }
 
 .cw-reader-annotation-end:active {
-  cursor: grabbing;
+  cursor: ew-resize;
 }
 
 /* 拖动高亮手柄时让文本层接收命中，避免选中框 / 链接热区挡住字符定位 */
@@ -2831,27 +2832,40 @@
 }
 
 .cw-reader-translation-actions {
+  position: fixed;
+  z-index: 62;
   display: flex;
-  flex: 0 0 auto;
+  align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  margin-top: 7px;
-  padding-right: 12px;
+  padding: 3px 5px;
+  border: 1px solid #e4e4ec;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 14px rgba(20, 20, 40, 0.14);
+  box-sizing: border-box;
 }
 
-.cw-reader-translation-copy {
-  height: 26px;
+.cw-reader-translation-copy,
+.cw-reader-translation-highlight {
+  height: 27px;
   padding: 0 10px;
-  border: 1px solid #d9d9e2;
-  border-radius: 6px;
-  background: #fafafc;
+  border: 1px solid #cfcbe0;
+  border-radius: 7px;
+  background: #ffffff;
   color: #3f3f46;
   font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(20, 20, 40, 0.06);
 }
 
-.cw-reader-translation-copy:hover {
-  background: #f0f0f5;
+.cw-reader-translation-copy:hover,
+.cw-reader-translation-highlight:hover {
+  border-color: #b9a6e8;
+  background: #f4f0fd;
+  color: #4c3a91;
 }
 
 /* 批注编辑弹层 */
@@ -4606,7 +4620,8 @@
 }
 
 .cw-mindmap-new,
-.cw-mindmap-relayout {
+.cw-mindmap-relayout,
+.cw-mindmap-expand {
   height: 24px;
   padding: 0 8px;
   border: 1px solid #d9d4e8;
@@ -4668,7 +4683,8 @@
 }
 
 .cw-notes-workspace.is-sidebar .cw-mindmap-new,
-.cw-notes-workspace.is-sidebar .cw-mindmap-relayout {
+.cw-notes-workspace.is-sidebar .cw-mindmap-relayout,
+.cw-notes-workspace.is-sidebar .cw-mindmap-expand {
   height: 22px;
   padding: 0 6px;
   font-size: 9px;
@@ -5052,6 +5068,122 @@
 .cw-mindmap-context button.is-danger:hover {
   background: #fbf0f0;
   color: #9e3535;
+}
+
+/* 思维导图专属框：快捷键 Ctrl/⌘+Shift+M 或工具栏「专属框」唤出的独立大窗口 */
+.cw-mindmap-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(24, 20, 40, 0.46);
+  backdrop-filter: blur(3px);
+}
+
+.cw-mindmap-modal-shell {
+  display: flex;
+  flex-direction: column;
+  width: min(1520px, 96vw);
+  height: min(940px, 94vh);
+  overflow: hidden;
+  border: 1px solid rgba(120, 100, 180, 0.24);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 26px 70px rgba(20, 12, 50, 0.36);
+}
+
+.cw-mindmap-modal-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #ececf2;
+  background: #fbfafd;
+}
+
+.cw-mindmap-modal-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cw-mindmap-modal-kicker {
+  color: #8c7ab5;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cw-mindmap-modal-title strong {
+  overflow: hidden;
+  color: #2f2a3f;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-mindmap-modal-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.cw-mindmap-modal-hint {
+  color: #8e8aa0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cw-mindmap-modal-close {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid #d9d4e8;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #5b5670;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cw-mindmap-modal-close:hover {
+  border-color: #c3b4ea;
+  background: #f4f0fd;
+  color: #4c3a91;
+}
+
+.cw-mindmap-modal-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cw-mindmap-modal-body .cw-notes-workspace {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cw-mindmap-modal-body .cw-mindmap-toolbar {
+  padding: 8px 12px;
+}
+
+.cw-mindmap-modal-body .cw-mindmap-tip {
+  font-size: 10.5px;
+}
+
+.cw-mindmap-modal-body .cw-mindmap-node-actions button {
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
 }
 
 /* 全屏笔记编辑器（从文献库条目下的笔记子集进入） */
@@ -6343,10 +6475,13 @@
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  background: linear-gradient(135deg, #6d4fd0, #3a7bfd);
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 700;
+  background: transparent;
+  color: #5a4f8a;
+}
+
+.cw-quickask-badge svg {
+  width: 18px;
+  height: 18px;
 }
 
 .cw-quickask-title {
@@ -7100,18 +7235,23 @@
 }
 
 .cw-reader-translation-term {
-  height: 26px;
+  height: 27px;
   padding: 0 10px;
-  border: 1px solid #d9d9e2;
-  border-radius: 6px;
-  background: #fafafc;
+  border: 1px solid #cfcbe0;
+  border-radius: 7px;
+  background: #ffffff;
   color: #3f3f46;
   font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgba(20, 20, 40, 0.06);
 }
 
 .cw-reader-translation-term:hover {
-  background: #f0f0f5;
+  border-color: #b9a6e8;
+  background: #f4f0fd;
+  color: #4c3a91;
 }
 
 .cw-reader-translation-term.is-primary {
@@ -7774,4 +7914,83 @@
 .cw-reader-more-menu button.is-active .cw-reader-more-label {
   color: #5b3fa8;
   font-weight: 600;
+}
+
+
+/* 图形按钮：翻译操作 / 导图工具栏 / AI 浮框底部等统一为方形图标按钮 */
+.cw-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #cfcbe0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #4c4763;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(20, 20, 40, 0.06);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cw-icon-btn:hover {
+  border-color: #b9a6e8;
+  background: #f4f0fd;
+  color: #4c3a91;
+}
+
+.cw-icon-btn.is-primary {
+  border-color: #5b45a8;
+  background: #5b45a8;
+  color: #ffffff;
+}
+
+.cw-icon-btn.is-primary:hover {
+  background: #4d3a93;
+  color: #ffffff;
+}
+
+.cw-reader-translation-actions .cw-icon-btn,
+.cw-reader-translation-actions .cw-reader-translation-term.cw-icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-weight: 400;
+}
+
+.cw-mindmap-toolbar .cw-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.cw-mindmap-toolbar .cw-icon-btn.is-active {
+  border-color: #b9a6e8;
+  background: #f4f0fd;
+  color: #4c3a91;
+}
+
+.cw-notes-workspace.is-sidebar .cw-mindmap-toolbar .cw-icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.cw-mindmap-node-actions .cw-icon-btn {
+  width: 19px;
+  height: 19px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #8e88a4;
+}
+
+.cw-mindmap-node-actions .cw-icon-btn:hover {
+  background: #ece5fb;
+  color: #4c3a91;
+}
+
+.cw-quickask-actions button.cw-icon-btn {
+  width: 26px;
+  height: 24px;
+  padding: 0;
 }

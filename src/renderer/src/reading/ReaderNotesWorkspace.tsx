@@ -41,6 +41,7 @@ import {
   stripMarkdownInline
 } from './outlineOrganizer'
 import AnnotationsPanel from './ReaderAnnotationsPanel'
+import { UiIcon } from '../components/UiIcon'
 import {
   READER_ANNOTATIONS_CHANGED_EVENT,
   deleteReaderAnnotation,
@@ -90,8 +91,10 @@ type WorkspaceProps = {
   page: number
   selectedText?: string
   rootTitle?: string
-  variant?: 'sidebar' | 'fullscreen'
+  variant?: 'sidebar' | 'fullscreen' | 'mindmap'
   initialView?: NotesView
+  /** 在专属大窗口中打开思维导图（侧栏导图工具栏的「专属框」按钮） */
+  onOpenMindMap?: () => void
   focusNoteId?: string | null
   onJumpToPage?: (page: number) => void
   /** 在全屏窗口中编辑大纲与思维导图（阅读器左侧栏入口） */
@@ -327,7 +330,9 @@ function MindMapView({
   onResetLayout,
   onDuplicate,
   focusId,
-  compact = false
+  compact = false,
+  onOpenMindMap,
+  onAddAt
 }: {
   notes: ReaderNote[]
   docKey: string
@@ -344,6 +349,8 @@ function MindMapView({
   onDuplicate: (id: string) => void
   focusId: string | null
   compact?: boolean
+  onOpenMindMap?: () => void
+  onAddAt?: (x: number, y: number) => void
 }) {
   const tree = useMemo(() => buildTree(notes), [notes])
   const [livePos, setLivePos] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -744,6 +751,28 @@ function MindMapView({
         duplicateSelected(selectedId)
         return
       }
+      if (event.key === 'Escape') {
+        setContextMenu(null)
+        setRenamingId(null)
+        setSelectedId(null)
+        return
+      }
+      if (event.key === 'Tab' && selectedId && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        onAddChild(selectedId)
+        return
+      }
+      if (event.key === 'Enter' && selectedId && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        const current = notes.find((note) => note.id === selectedId)
+        onAddChild(current?.parentId ?? ROOT_ID)
+        return
+      }
+      if (event.key === 'F2' && selectedId) {
+        event.preventDefault()
+        beginRename(selectedId)
+        return
+      }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (!selectedId) return
         event.preventDefault()
@@ -767,7 +796,7 @@ function MindMapView({
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [duplicateSelected, onMoveNode, onRemove, positions, selectedId])
+  }, [beginRename, duplicateSelected, notes, onAddChild, onMoveNode, onRemove, positions, selectedId])
 
   // 删除后清掉失效选中，避免快捷键指向已消失的节点
   useEffect(() => {
@@ -783,28 +812,42 @@ function MindMapView({
       <div className="cw-mindmap-toolbar">
         <button
           type="button"
-          className="cw-mindmap-new"
+          className="cw-mindmap-new cw-icon-btn"
           onClick={() => onAddChild(ROOT_ID)}
+          title="新建节点"
+          aria-label="新建节点"
         >
-          ＋ 新建节点
+          <UiIcon name="plus" />
         </button>
         <button
           type="button"
-          className="cw-mindmap-relayout"
+          className="cw-mindmap-relayout cw-icon-btn"
           onClick={onResetLayout}
           disabled={!hasManual}
-          title="清除手动拖动位置，恢复树形自动布局"
+          title="自动布局（清除手动拖动位置，恢复树形布局）"
+          aria-label="自动布局"
         >
-          自动布局
+          <UiIcon name="layout" />
         </button>
+        {onOpenMindMap && (
+          <button
+            type="button"
+            className="cw-mindmap-expand cw-icon-btn"
+            onClick={onOpenMindMap}
+            title="打开思维导图专属框（Ctrl/⌘+Shift+M）"
+            aria-label="打开思维导图专属框"
+          >
+            <UiIcon name="expand" />
+          </button>
+        )}
         <div className="cw-mindmap-zoom" role="group" aria-label="画布缩放">
-          <button type="button" title="缩小" onClick={() => setZoom((z) => Math.max(minZoom, Number((z - 0.15).toFixed(3))))}>−</button>
+          <button type="button" title="缩小" aria-label="缩小" onClick={() => setZoom((z) => Math.max(minZoom, Number((z - 0.15).toFixed(3))))}>−</button>
           <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" title="放大" onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(3))))}>＋</button>
-          <button type="button" title="适合视口" onClick={fitToViewport}>适合</button>
-          <button type="button" title="重置视图（缩放与平移）" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>重置</button>
+          <button type="button" title="放大" aria-label="放大" onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(3))))}>＋</button>
+          <button type="button" className="cw-mindmap-zoom-icon" title="适合视口" aria-label="适合视口" onClick={fitToViewport}><UiIcon name="fit" size={14} /></button>
+          <button type="button" className="cw-mindmap-zoom-icon" title="重置视图（缩放与平移）" aria-label="重置视图" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}><UiIcon name="reset" size={14} /></button>
         </div>
-        <span className="cw-mindmap-tip">空白处拖动平移 · 滚轮缩放 · 双击重命名 · 拖圆点连线新建 · 右键菜单 · Delete 删除 · 方向键移动</span>
+        <span className="cw-mindmap-tip">双击空白新建 · 双击节点编辑 · Tab 子节点 · Enter 同级 · F2 重命名 · 拖圆点连线 · 右键菜单 · Delete 删除 · 方向键移动</span>
       </div>
       <div
         className={`cw-mindmap-viewport ${compact ? 'is-compact' : ''}`}
@@ -814,6 +857,17 @@ function MindMapView({
         onPointerDown={startPan}
         onWheel={handleWheel}
         onContextMenu={(event) => openContextMenu(event, null)}
+        onDoubleClick={(event) => {
+          const target = event.target as HTMLElement | null
+          if (target?.closest('.cw-mindmap-node, .cw-mindmap-context, .cw-mindmap-link')) return
+          if (!onAddAt) return
+          const stage = toStage(event.clientX, event.clientY)
+          const nodeW = compact ? MIND_COMPACT_NODE_W : MIND_NODE_W
+          onAddAt(
+            Math.round(stage.x - offsetX - nodeW / 2),
+            Math.round(stage.y - offsetY - 28)
+          )
+        }}
       >
         <div
           className="cw-mindmap-stage"
@@ -962,25 +1016,42 @@ function MindMapView({
                   <span className="cw-mindmap-node-actions">
                     <button
                       type="button"
-                      title="添加子节点"
+                      className="cw-icon-btn"
+                      title="编辑文字（F2 / 双击节点）"
+                      aria-label="编辑节点文字"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        beginRename(note.id)
+                      }}
+                    >
+                      <UiIcon name="edit" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="cw-icon-btn"
+                      title="添加子节点（Tab）"
+                      aria-label="添加子节点"
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation()
                         onAddChild(note.id)
                       }}
                     >
-                      ＋
+                      <UiIcon name="plus" size={13} />
                     </button>
                     <button
                       type="button"
-                      title="删除这个框"
+                      className="cw-icon-btn"
+                      title="删除这个框（Delete）"
+                      aria-label="删除节点"
                       onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
                         event.stopPropagation()
                         onRemove(note.id)
                       }}
                     >
-                      ×
+                      <UiIcon name="x" size={13} />
                     </button>
                   </span>
                 </div>
@@ -1085,6 +1156,7 @@ export default function ReaderNotesWorkspace({
   focusNoteId = null,
   onJumpToPage,
   onExpand,
+  onOpenMindMap,
   onClose
 }: WorkspaceProps) {
   const clientIdRef = useRef(
@@ -1092,6 +1164,7 @@ export default function ReaderNotesWorkspace({
   )
   const viewStorageKey = `citeweave.reader.notes.view.${docKey}`
   const [view, setViewState] = useState<NotesView>(() => {
+    if (variant === 'mindmap') return 'mindmap'
     if (initialView) return initialView
     try {
       const stored = localStorage.getItem(viewStorageKey)
@@ -1283,6 +1356,19 @@ export default function ReaderNotesWorkspace({
     // 文本编辑模式下新条目追加在末尾，和回车新建的阅读顺序一致
     applyNext([...notesRef.current, note], { focus: note.id })
   }, [applyNext, page, selectedText])
+
+  /** 思维导图双击空白：在点击位置直接新建一个顶层节点并进入编辑。 */
+  const addNoteAt = useCallback(
+    (x: number, y: number) => {
+      const quote = selectedText.trim()
+      const note = makeReaderNote({ page, quote: quote || undefined, parentId: null })
+      note.x = Math.round(x)
+      note.y = Math.round(y)
+      caretRef.current = { id: note.id, pos: 0 }
+      applyNext([...notesRef.current, note], { focus: note.id })
+    },
+    [applyNext, page, selectedText]
+  )
 
   const addChild = useCallback(
     (parentId: string | null) => {
@@ -1796,10 +1882,11 @@ export default function ReaderNotesWorkspace({
   return (
     <div
       ref={rootRef}
-      className={`cw-notes-workspace ${variant === 'fullscreen' ? 'is-fullscreen' : 'is-sidebar'}`}
+      className={`cw-notes-workspace ${variant === 'fullscreen' ? 'is-fullscreen' : variant === 'mindmap' ? 'is-mindmap' : 'is-sidebar'}`}
       onPointerDownCapture={() => { lastActiveWorkspace = rootRef.current }}
       onFocusCapture={() => { lastActiveWorkspace = rootRef.current }}
     >
+      {variant !== 'mindmap' && (
       <div className="cw-notes-head">
         <div className="cw-notes-tabs" role="tablist" aria-label="大纲与导图视图切换">
           <button
@@ -1848,6 +1935,7 @@ export default function ReaderNotesWorkspace({
           )}
         </div>
       </div>
+      )}
 
       {notice && <div className="cw-notes-notice">{notice}</div>}
 
@@ -2022,10 +2110,85 @@ export default function ReaderNotesWorkspace({
               onDuplicate={duplicateNote}
               focusId={focusId}
               compact={variant === 'sidebar'}
+              onOpenMindMap={onOpenMindMap}
+              onAddAt={addNoteAt}
             />
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * 思维导图「专属框」：快捷键（Ctrl/⌘+Shift+M）或导图工具栏「专属框」按钮唤出的独立大窗口，
+ * 只保留导图画布，方便在宽屏下整理节点；与侧栏 / 笔记弹窗实时共享同一份导图数据。
+ */
+export function ReaderMindMapModal({
+  docKey,
+  title,
+  page = 1,
+  onJumpToPage,
+  onClose
+}: {
+  docKey: string
+  title: string
+  page?: number
+  onJumpToPage?: (page: number) => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      const target = event.target instanceof HTMLElement ? event.target : document.activeElement
+      if (target instanceof HTMLElement && target.closest('textarea,input,select,[contenteditable="true"]')) {
+        return
+      }
+      onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previous
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [onClose])
+
+  return createPortal(
+    <div
+      className="cw-mindmap-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="思维导图专属框"
+    >
+      <div className="cw-mindmap-modal-shell" data-doc-key={docKey}>
+        <header className="cw-mindmap-modal-head">
+          <div className="cw-mindmap-modal-title">
+            <span className="cw-mindmap-modal-kicker">思维导图</span>
+            <strong title={title}>{title || '未命名文献'}</strong>
+          </div>
+          <div className="cw-mindmap-modal-side">
+            <span className="cw-mindmap-modal-hint">
+              双击空白新建 · 双击节点编辑 · Tab 子节点 · Enter 同级 · F2 重命名 · Delete 删除
+            </span>
+            <button type="button" className="cw-mindmap-modal-close" onClick={onClose}>
+              关闭
+            </button>
+          </div>
+        </header>
+        <div className="cw-mindmap-modal-body">
+          <ReaderNotesWorkspace
+            docKey={docKey}
+            page={page}
+            rootTitle={title || '本文笔记'}
+            variant="mindmap"
+            initialView="mindmap"
+            onJumpToPage={onJumpToPage}
+          />
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 }
 

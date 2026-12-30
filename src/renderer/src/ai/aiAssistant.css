@@ -1852,19 +1852,25 @@
 }
 
 .cw-ai-codeblock-copy {
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: #6a5aa8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #d5d0e6;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #5b4a9c;
   font-size: 10px;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .cw-ai-codeblock-copy:hover {
-  border-color: #d8d3ea;
-  background: #ffffff;
+  border-color: #b9a6e8;
+  background: #f4f0fd;
+  color: #4c3a91;
 }
 
 .cw-ai-codeblock .cw-ai-pre {
@@ -2151,4 +2157,14 @@
 
 .cw-ai-selection-add:hover {
   background: #5b47a2;
+}
+
+
+.cw-ai-codeblock-copy.cw-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
 }

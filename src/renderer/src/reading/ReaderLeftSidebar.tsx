@@ -42,6 +42,8 @@ type ReaderLeftSidebarProps = {
   rootTitle?: string
   /** 打开统一「笔记」弹窗（携带当前页码，弹窗内批注定位与笔记页码保持同步） */
   onExpandNotes?: (page?: number) => void
+  /** 打开思维导图专属框（宽屏导图画布） */
+  onOpenMindMap?: () => void
   /** 当前文献的全部批注（高亮 / 下划线 / 文本 / 注释） */
   annotations?: ReaderAnnotation[]
   activeAnnotationId?: string | null
@@ -366,7 +368,8 @@ function NotesPanel({
   selectedText,
   rootTitle,
   onJumpToPage,
-  onExpand
+  onExpand,
+  onOpenMindMap
 }: {
   docKey: string
   page: number
@@ -374,6 +377,7 @@ function NotesPanel({
   rootTitle?: string
   onJumpToPage: (page: number) => void
   onExpand?: () => void
+  onOpenMindMap?: () => void
 }) {
   return (
     <ReaderNotesWorkspace
@@ -384,6 +388,7 @@ function NotesPanel({
       variant="sidebar"
       onJumpToPage={onJumpToPage}
       onExpand={onExpand}
+      onOpenMindMap={onOpenMindMap}
     />
   )
 }
@@ -401,6 +406,7 @@ export default function ReaderLeftSidebar({
   selectedText,
   rootTitle,
   onExpandNotes,
+  onOpenMindMap,
   annotations = [],
   activeAnnotationId = null,
   onSelectAnnotation,
@@ -487,6 +493,7 @@ export default function ReaderLeftSidebar({
                 rootTitle={rootTitle}
                 onJumpToPage={onJumpToPage}
                 onExpand={onExpandNotes ? () => onExpandNotes(page) : undefined}
+                onOpenMindMap={onOpenMindMap}
               />
             )}
             {tool === 'terms' && (

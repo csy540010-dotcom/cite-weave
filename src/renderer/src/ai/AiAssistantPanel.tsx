@@ -1836,7 +1836,7 @@ export default function AiAssistantPanel({
       const context = await Promise.race([
         contextLoading,
         new Promise<null>((resolve) => {
-          window.setTimeout(() => resolve(null), 12000)
+          window.setTimeout(() => resolve(null), 25000)
         })
       ])
       if (!context) {

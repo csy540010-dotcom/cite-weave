@@ -5,6 +5,7 @@
  * - IPC：ai:runtime-detect、ai:external-agent-start、ai:external-agent-abort，事件 ai:external-agent-event。
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -255,14 +256,16 @@ function runExternalAgentExec(sender: WebContents, payload: ExternalAgentStartPa
     // 忽略
   }
 
+  const stdoutDecoder = new StringDecoder('utf8')
+  const stderrDecoder = new StringDecoder('utf8')
   child.stdout?.on('data', (chunk: Buffer) => {
-    const text = stripAnsi(chunk.toString('utf8'))
+    const text = stripAnsi(stdoutDecoder.write(chunk))
     if (!text) return
     content += text
     emit(sender, { requestId, type: 'delta', delta: text })
   })
   child.stderr?.on('data', (chunk: Buffer) => {
-    stderr = (stderr + stripAnsi(chunk.toString('utf8'))).slice(-2000)
+    stderr = (stderr + stripAnsi(stderrDecoder.write(chunk))).slice(-2000)
   })
   child.on('error', (error) => {
     emit(sender, {
@@ -413,8 +416,10 @@ function runGeminiCli(sender: WebContents, payload: ExternalAgentStartPayload, b
     }
   }
 
+  const jsonDecoder = new StringDecoder('utf8')
+  const errDecoder = new StringDecoder('utf8')
   child.stdout?.on('data', (chunk: Buffer) => {
-    buffer += stripAnsi(chunk.toString('utf8'))
+    buffer += stripAnsi(jsonDecoder.write(chunk))
     let index = buffer.indexOf('\n')
     while (index >= 0) {
       const line = buffer.slice(0, index)
@@ -424,7 +429,7 @@ function runGeminiCli(sender: WebContents, payload: ExternalAgentStartPayload, b
     }
   })
   child.stderr?.on('data', (chunk: Buffer) => {
-    stderr = (stderr + stripAnsi(chunk.toString('utf8'))).slice(-2000)
+    stderr = (stderr + stripAnsi(errDecoder.write(chunk))).slice(-2000)
   })
   child.on('error', (error) => {
     emit(sender, {

@@ -21,6 +21,7 @@ import {
   type ReactNode
 } from 'react'
 import './reading.css'
+import { UiIcon } from '../components/UiIcon'
 import { createPdfLoadingTask, pdfjsLib, reportPdfError, type PdfDocument } from './pdfjs'
 import { ReadingSession, type ReadingDelta } from './readingSession'
 import { findAnnotationAtPoint } from './readerAnnotationHit'
@@ -53,6 +54,7 @@ import { ScreenshotOverlay, ScreenshotScissors, type ShotCrop } from './Screensh
 import type { AiLiteratureCandidate } from '../../../shared/aiTypes'
 import ReaderTabBar, { type ReaderTabInfo } from './ReaderTabBar'
 import ReaderLeftSidebar, { type ReaderLeftTool } from './ReaderLeftSidebar'
+import { ReaderMindMapModal } from './ReaderNotesWorkspace'
 import type { TermDraft } from './TerminologyPanel'
 import type {
   TermEntry,
@@ -366,22 +368,34 @@ function placeFloating(
   return { left: Math.round(left), top: Math.round(top) }
 }
 
-/** 自动翻译弹层尽量放在选区下方，给上方的选区工具条留出空间。 */
-function placeFloatingBelow(
+/**
+ * 划词翻译弹层定位：优先放在选区工具条「上方」，避免被工具条（含颜色圆点）挡住；
+ * 上方空间不足时再放到选区下方，并始终避开选区工具条所在带。
+ */
+function placeTranslationPopup(
   anchor: FloatingAnchor,
   width: number,
-  height: number
+  height: number,
+  popupScale: number
 ): { left: number; top: number } {
   const viewportWidth = typeof window === 'undefined' ? 1280 : window.innerWidth
   const viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight
   const maxLeft = Math.max(8, viewportWidth - width - 8)
-  const left = Math.min(maxLeft, Math.max(8, anchor.left))
-  const below = anchor.bottom + 10
-  const top =
-    below + height + 8 <= viewportHeight
-      ? below
-      : Math.max(8, viewportHeight - height - 8)
-  return { left: Math.round(left), top: Math.round(top) }
+  const left = Math.round(Math.min(maxLeft, Math.max(8, anchor.left)))
+  const toolbarH = 44 * popupScale
+  const gap = 10
+  // 操作按钮固定贴在翻译弹层下方，上方定位时预留出按钮行高度，避免压住选区工具条。
+  const actionRow = 40 * popupScale
+  const above = anchor.top - toolbarH - gap - height - actionRow - gap
+  const below = anchor.bottom + gap
+  if (above >= 8) return { left, top: Math.round(above) }
+  if (below + height + actionRow + 8 <= viewportHeight) return { left, top: Math.round(below) }
+  // 空间都不够：优先放在工具条上方（即使被裁一部分），至少不被工具条覆盖
+  const clampedAbove = Math.max(8, Math.min(viewportHeight - height - 8, above))
+  if (clampedAbove + height <= anchor.top - toolbarH - gap + 2) {
+    return { left, top: Math.round(clampedAbove) }
+  }
+  return { left, top: Math.round(Math.max(8, Math.min(viewportHeight - height - 8, below))) }
 }
 
 /** 划词翻译浮框尺寸（未缩放的 CSS 像素）；用户可拖右下角调节并记忆。 */
@@ -1892,18 +1906,25 @@ function locateTextCaret(
   }
 
   // 命中点在最近行内时，用浏览器原生 caretRangeFromPoint 取得字符级精确偏移。
+  // 注意用指针的真实 y（夹紧到最近行内）而不是行中心：页面滚动时行坐标可能变化，
+  // 行中心会落到相邻行，导致向上拖拽跳过上一行。
   if (x >= nearest.fragments[0].left - 2 && x <= nearest.fragments[nearest.fragments.length - 1].right + 2) {
     const doc = document as Document & {
       caretRangeFromPoint?: (px: number, py: number) => Range | null
     }
-    const native = doc.caretRangeFromPoint?.(x, nearest.center)
+    const caretY = Math.min(nearest.bottom - 0.5, Math.max(nearest.top + 0.5, y))
+    const native = doc.caretRangeFromPoint?.(x, caretY)
     if (native && isSelectableTextNode(native.startContainer, textLayer)) {
       const node = native.startContainer as Text
-      const nodeRect = node.parentElement?.getBoundingClientRect()
+      const nodeRange = document.createRange()
+      nodeRange.selectNodeContents(node)
+      const nodeRects = Array.from(nodeRange.getClientRects())
+      const nodeCenter = nodeRects.length > 0
+        ? nodeRects.reduce((sum, rect) => sum + (rect.top + rect.bottom) / 2, 0) / nodeRects.length
+        : null
       if (
-        nodeRect &&
-        Math.abs((nodeRect.top + nodeRect.bottom) / 2 - nearest.center) <
-          Math.max(8, (nearest.bottom - nearest.top) * 0.9)
+        nodeCenter !== null &&
+        Math.abs(nodeCenter - nearest.center) < Math.max(8, (nearest.bottom - nearest.top) * 0.9)
       ) {
         return {
           node,
@@ -1961,6 +1982,43 @@ function findAnnotationTextAnchors(
   )
   if (!start || !end) return null
   return { start, end }
+}
+
+/** 按归一化矩形从 PDF 文本层还原对应的原文，供高亮拖动 / 缩放后更新引文与译文。 */
+function extractTextForRects(pageElement: HTMLElement, rects: AnnotationRect[]): string {
+  if (rects.length === 0) return ''
+  const textLayer = pageElement.querySelector('.cw-reader-text-layer') as HTMLElement | null
+  if (!textLayer || textLayer.childElementCount === 0) return ''
+  const pageRect = pageElement.getBoundingClientRect()
+  if (!(pageRect.width > 0) || !(pageRect.height > 0)) return ''
+  const lines = collectPageTextLines(textLayer, pageRect)
+  if (lines.length === 0) return ''
+  const ordered = rects.slice().sort((a, b) => a.y - b.y || a.x - b.x)
+  const first = ordered[0]
+  const last = ordered[rects.length - 1]
+  const start = locateTextCaret(
+    textLayer,
+    lines,
+    pageRect,
+    pageRect.left + first.x * pageRect.width + 0.5,
+    pageRect.top + (first.y + first.h / 2) * pageRect.height
+  )
+  const end = locateTextCaret(
+    textLayer,
+    lines,
+    pageRect,
+    pageRect.left + (last.x + last.w) * pageRect.width - 0.5,
+    pageRect.top + (last.y + last.h / 2) * pageRect.height
+  )
+  if (!start || !end) return ''
+  const range = document.createRange()
+  try {
+    range.setStart(start.node, start.offset)
+    range.setEnd(end.node, end.offset)
+    return range.toString().replace(/\s+/g, ' ').trim()
+  } catch {
+    return ''
+  }
 }
 
 type ReaderPageProps = {
@@ -2676,7 +2734,11 @@ function ReaderPage({
       let next: AnnotationRect[]
       if (mode === 'move') {
         const clampedDx = Math.max(-box.x, Math.min(1 - (box.x + box.w), dx))
-        const clampedDy = Math.max(-box.y, Math.min(1 - (box.y + box.h), dy))
+        // 高亮 / 下划线按文本行横向调整，不整体上移下移，避免脱离原文行
+        const textAnnotation = annotation.kind === 'highlight' || annotation.kind === 'underline'
+        const clampedDy = textAnnotation
+          ? 0
+          : Math.max(-box.y, Math.min(1 - (box.y + box.h), dy))
         next = startRects.map((rect) => ({ ...rect, x: rect.x + clampedDx, y: rect.y + clampedDy }))
       } else {
         let left = box.x
@@ -2731,10 +2793,11 @@ function ReaderPage({
     const startRects = annotation.rects.map((rect) => ({ ...rect }))
     let latest = startRects
     const textLayer = textRef.current
-    const textLines =
+    let textLines =
       textLayer && textLayer.childElementCount > 0
         ? collectPageTextLines(textLayer, pageRect)
         : []
+    let lastPageTop = pageRect.top
     const anchors =
       textLayer && textLines.length > 0
         ? findAnnotationTextAnchors(textLayer, pageRect, startRects, textLines)
@@ -2807,6 +2870,14 @@ function ReaderPage({
     const applyPointer = (ev: PointerEvent) => {
       const currentPageRect = page.getBoundingClientRect()
       if (!(currentPageRect.width > 0) || !(currentPageRect.height > 0)) return
+      // 向上 / 向下拖到视口边缘时页面可能自动滚动：行坐标会随页面移动，
+      // 不及时重算就会「跳过上一行，直接选中上上一行」。
+      if (Math.abs(currentPageRect.top - lastPageTop) > 1) {
+        lastPageTop = currentPageRect.top
+        textLines = textLayer && textLayer.childElementCount > 0
+          ? collectPageTextLines(textLayer, currentPageRect)
+          : []
+      }
       const target = locateTextCaret(
         textLayer,
         textLines,
@@ -3303,7 +3374,7 @@ function ReaderPage({
                     width: `${frameBox.w * 100}%`,
                     height: `${frameBox.h * 100}%`
                   }}
-                  title="拖动移动批注"
+                  title="左右拖动调整高亮位置"
                   onPointerDown={(event) => {
                     if (
                       (event.target as HTMLElement | null)?.closest(
@@ -3349,7 +3420,7 @@ function ReaderPage({
                       <span
                         className="cw-reader-annotation-end cw-reader-annotation-end-start"
                         data-highlight-end="start"
-                        title="左右拖动调整起点，上下拖动跨行缩短 / 恢复"
+                        title="左右拖动调整起点"
                         style={{
                           left: `${((endFirst.x - frameBox.x) / Math.max(0.0001, frameBox.w)) * 100}%`,
                           top: `${((endFirst.y - frameBox.y) / Math.max(0.0001, frameBox.h)) * 100}%`,
@@ -3361,7 +3432,7 @@ function ReaderPage({
                       <span
                         className="cw-reader-annotation-end cw-reader-annotation-end-end"
                         data-highlight-end="end"
-                        title="左右拖动调整终点，上下拖动跨行缩短 / 恢复"
+                        title="左右拖动调整终点"
                         style={{
                           left: `${
                             ((endLast.x + endLast.w - frameBox.x) /
@@ -3725,6 +3796,8 @@ export default function PdfReader({
   const flashTimerRef = useRef<number | null>(null)
   const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem(READER_LEFT_OPEN_KEY) !== '0')
   const [leftTool, setLeftTool] = useState<ReaderLeftTool>(readLeftTool)
+  /** 思维导图专属框（Ctrl/⌘+Shift+M 唤出） */
+  const [mindMapModalOpen, setMindMapModalOpen] = useState(false)
   const [leftWidth, setLeftWidth] = useState(readLeftWidth)
   const leftResizeRef = useRef<{ x: number; width: number } | null>(null)
   // 沉浸阅读：隐藏标签栏、工具栏与两侧栏，Enter 进入，Esc / 悬浮按钮退出。
@@ -3861,6 +3934,35 @@ export default function PdfReader({
   const [translationBox, setTranslationBox] = useState<TranslationPopupBox>(() =>
     loadTranslationPopupBox()
   )
+  /** 翻译弹层实际渲染高度：操作按钮紧贴弹层下沿 / 上沿，不再按 maxHeight 留出大片空白。 */
+  const translationPopupRef = useRef<HTMLDivElement | null>(null)
+  const [translationPopupHeight, setTranslationPopupHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!selectionTranslation) {
+      setTranslationPopupHeight(0)
+      return
+    }
+    const element = translationPopupRef.current
+    if (!element) return
+    const measure = () => {
+      const next = Math.round(element.getBoundingClientRect().height)
+      setTranslationPopupHeight((previous) => (previous === next ? previous : next))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [
+    selectionTranslation?.text,
+    selectionTranslation?.status,
+    selectionTranslation?.termMode,
+    selectionTranslation?.left,
+    selectionTranslation?.top,
+    selectionTranslation?.translatedText,
+    translationBox.width,
+    translationBox.height,
+    popupScale
+  ])
   /** 顶栏「更多」菜单：收纳沉浸阅读 / 分栏 / 截图问 AI 等次要入口。 */
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   /** 划词 / 截图「问 AI」浮框：与翻译弹层互相独立，先输入、提交后原地展开答案。 */
@@ -4426,9 +4528,7 @@ export default function PdfReader({
   const startSelectionTranslation = (info: SelectionInfo, auto: boolean) => {
     const target = resolveSelectionTarget(info.text)
     const ps = popupScale
-    const position = auto
-      ? placeFloatingBelow(info.anchor, 344 * ps, 220 * ps)
-      : placeFloating(info.anchor, 344 * ps, 220 * ps)
+    const position = placeTranslationPopup(info.anchor, 344 * ps, 220 * ps, ps)
     if (!auto) setSelectionPopupOpen(false)
     closeAnnotationPopup()
     const status = termStatusRef.current
@@ -5289,6 +5389,74 @@ export default function PdfReader({
     openAnnotationPopup(annotation.id, annotation.page, info.anchor)
   }
 
+  /** 划词翻译弹层「高亮选中并增加注释」：把当前译文对应的选区建成高亮并打开批注弹层。 */
+  const highlightTranslationSelection = () => {
+    const translation = selectionTranslation
+    if (!translation || translation.status !== 'done' || translation.rects.length === 0) return
+    const pageElement = pageRefs.current.get(translation.page)
+    const pageRect = pageElement?.getBoundingClientRect()
+    const box = unionAnnotationRects(translation.rects)
+    const anchor: FloatingAnchor =
+      pageRect && box && pageRect.width > 0 && pageRect.height > 0
+        ? {
+            left: pageRect.left + box.x * pageRect.width,
+            top: pageRect.top + box.y * pageRect.height,
+            right: pageRect.left + (box.x + box.w) * pageRect.width,
+            bottom: pageRect.top + (box.y + box.h) * pageRect.height
+          }
+        : { left: 80, top: 80, right: 80, bottom: 120 }
+    const color = annotationColor || DEFAULT_ANNOTATION_COLOR
+    const existing = annotationsRef.current.find((item) => {
+      if (
+        item.page !== translation.page ||
+        item.kind !== 'highlight' ||
+        item.rects.length !== translation.rects.length
+      ) {
+        return false
+      }
+      return item.rects.every((rect, index) => {
+        const other = translation.rects[index]
+        return (
+          Boolean(other) &&
+          Math.abs(rect.x - other.x) < 0.004 &&
+          Math.abs(rect.y - other.y) < 0.004 &&
+          Math.abs(rect.w - other.w) < 0.004 &&
+          Math.abs(rect.h - other.h) < 0.004
+        )
+      })
+    })
+    if (existing) {
+      setSelectionTranslation(null)
+      window.getSelection()?.removeAllRanges()
+      handleUpdateAnnotation(existing.id, {
+        color,
+        translation: {
+          text: translation.translatedText,
+          source: translation.source,
+          target: translation.target
+        }
+      })
+      openAnnotationPopup(existing.id, existing.page, anchor)
+      return
+    }
+    const annotation = makeReaderAnnotation({
+      page: translation.page,
+      kind: 'highlight',
+      color,
+      rects: translation.rects,
+      text: translation.text,
+      translation: {
+        text: translation.translatedText,
+        source: translation.source,
+        target: translation.target
+      }
+    })
+    commitAnnotations([...annotationsRef.current, annotation])
+    setSelectionTranslation(null)
+    window.getSelection()?.removeAllRanges()
+    openAnnotationPopup(annotation.id, annotation.page, anchor)
+  }
+
   /** 区域批注：在页面拖拽框选一块区域并添加评论。 */
   const handleCreateArea = (pageNumber: number, rect: AnnotationRect) => {
     const annotation = makeReaderAnnotation({
@@ -5315,6 +5483,10 @@ export default function PdfReader({
   }
 
   /** 拖动 / 缩放高亮、下划线、注释、区域批注：实时更新，松手后持久化。 */
+  const translateAnnotationQuoteRef = useRef<(annotationId: string) => Promise<void>>(
+    async () => {}
+  )
+
   const handleAnnotationTransform = (
     id: string,
     rects: AnnotationRect[],
@@ -5327,7 +5499,6 @@ export default function PdfReader({
     )
     annotationsRef.current = next
     setAnnotations(next)
-    // 批注（含其中的译文）弹层跟着移动 / 缩放后的高亮走，不再停在旧位置。
     if (rects.length > 0) {
       const pageElement = pageRefs.current.get(target.page)
       const pageRect = pageElement?.getBoundingClientRect()
@@ -5355,10 +5526,100 @@ export default function PdfReader({
             pageTop: pageRect.top
           }
         })
+        // 划词翻译弹层也跟着高亮移动（仅跟随与当前高亮原文一致的翻译弹层）。
+        const previousText = target.text.trim()
+        setSelectionTranslation((previous) => {
+          if (!previous || previous.page !== target.page) return previous
+          if (previous.text.trim() !== previousText) return previous
+          if (previous.detached) return previous
+          const ps = popupScale
+          const position = placeTranslationPopup(anchor, 344 * ps, 220 * ps, ps)
+          return {
+            ...previous,
+            rects,
+            ...position
+          }
+        })
       }
     }
     if (final) {
-      saveReaderAnnotations(annotationKey, next)
+      // 高亮 / 下划线范围变化后，重新从文本层取词，清掉旧译文并重新翻译。
+      const isTextAnnotation = target.kind === 'highlight' || target.kind === 'underline'
+      const pageElement = pageRefs.current.get(target.page)
+      const extracted = isTextAnnotation && pageElement ? extractTextForRects(pageElement, rects) : ''
+      const previousText = target.text.trim()
+      const refreshed = extracted
+        ? next.map((annotation) =>
+            annotation.id === id
+              ? { ...annotation, text: extracted, translation: undefined, updatedAt: Date.now() }
+              : annotation
+          )
+        : next
+      if (refreshed !== next) {
+        annotationsRef.current = refreshed
+        setAnnotations(refreshed)
+      }
+      saveReaderAnnotations(annotationKey, refreshed)
+      if (extracted && extracted !== previousText) {
+        // 批注弹层里的译文随新引文重新翻译。
+        void translateAnnotationQuoteRef.current(id)
+        // 划词翻译弹层如果正对应这条高亮，也按新范围更新原文并重新翻译。
+        const status = termStatusRef.current
+        const mode = status.mode
+        const nextTarget = resolveSelectionTarget(extracted)
+        const activeTerms = status.enabled && mode !== 'collect-only' ? termsRef.current : []
+        setSelectionTranslation((previous) => {
+          if (!previous || previous.page !== target.page) return previous
+          if (previous.text.trim() !== previousText) return previous
+          return {
+            ...previous,
+            text: extracted,
+            target: nextTarget,
+            status: 'translating',
+            translatedText: '',
+            source: '',
+            error: '',
+            rects,
+            termMode: mode,
+            termText: undefined,
+            plainText: undefined,
+            matchedTerms: [],
+            termsApplied: false,
+            termsMissing: 0
+          }
+        })
+        void translateSelectionWithTerminology(extracted, nextTarget, { mode, terms: activeTerms })
+          .then((outcome) => {
+            setSelectionTranslation((previous) =>
+              previous && previous.text === extracted
+                ? {
+                    ...previous,
+                    status: 'done',
+                    translatedText: outcome.translatedText,
+                    source: outcome.source,
+                    error: '',
+                    termMode: outcome.mode,
+                    ...(outcome.termText !== undefined ? { termText: outcome.termText } : {}),
+                    ...(outcome.plainText !== undefined ? { plainText: outcome.plainText } : {}),
+                    matchedTerms: outcome.matchedTerms,
+                    termsApplied: outcome.termsApplied,
+                    termsMissing: outcome.termsMissing
+                  }
+                : previous
+            )
+          })
+          .catch((error) => {
+            setSelectionTranslation((previous) =>
+              previous && previous.text === extracted
+                ? {
+                    ...previous,
+                    status: 'error',
+                    error: describeTranslationError(error)
+                  }
+                : previous
+            )
+          })
+      }
     }
   }
 
@@ -5575,6 +5836,7 @@ export default function PdfReader({
       })
     }
   }
+  translateAnnotationQuoteRef.current = translateAnnotationQuote
 
   // 打开批注弹层即自动翻译引文（已译过直接复用批注译文 / 持久化缓存），不再需要每次手点。
   useEffect(() => {
@@ -6752,6 +7014,12 @@ export default function PdfReader({
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (fullWriteActive || whiteboardOpen) return
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
+        event.preventDefault()
+        setMindMapModalOpen((previous) => !previous)
+        return
+      }
+      if (mindMapModalOpen) return
       if (event.key === 'Escape') {
         // 沉浸模式下 Esc 只退出沉浸，不关闭阅读器。
         if (immersive) {
@@ -6930,6 +7198,7 @@ export default function PdfReader({
     handleFullStrokeErase,
     handleFullStrokeEraseIds,
     immersive,
+    mindMapModalOpen,
     onClose,
     openWhiteboard,
     quickAsk,
@@ -6956,6 +7225,7 @@ export default function PdfReader({
     const isSpaceKey = (event: KeyboardEvent) => event.code === 'Space' || event.key === ' '
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isSpaceKey(event)) return
+      if (document.querySelector('.cw-mindmap-modal-backdrop')) return
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target instanceof HTMLElement ? event.target : null
       if (isTypingElement(target)) return
@@ -7125,9 +7395,7 @@ export default function PdfReader({
           bottom: pageRect.top + bottomNorm * pageRect.height
         }
         const ps = popupScale
-        const position = previous.auto
-          ? placeFloatingBelow(anchor, 344 * ps, 220 * ps)
-          : placeFloating(anchor, 344 * ps, 220 * ps)
+        const position = placeTranslationPopup(anchor, 344 * ps, 220 * ps, ps)
         if (
           Math.abs(position.left - previous.left) < 1 &&
           Math.abs(position.top - previous.top) < 1
@@ -7938,6 +8206,7 @@ export default function PdfReader({
             selectedText={selectedText}
             rootTitle={aiPaper?.title || fileName || '本文笔记'}
             onExpandNotes={onOpenNotesFullscreen ? () => onOpenNotesFullscreen(page) : undefined}
+            onOpenMindMap={() => setMindMapModalOpen(true)}
             annotations={annotations}
             activeAnnotationId={activeAnnotationId}
             onSelectAnnotation={handleSelectAnnotationFromSidebar}
@@ -8333,9 +8602,20 @@ export default function PdfReader({
           />
         )}
 
+        {mindMapModalOpen && (
+          <ReaderMindMapModal
+            docKey={docKey ?? `${recordId}:`}
+            title={aiPaper?.title || fileName || '本文笔记'}
+            page={page}
+            onJumpToPage={(target) => goToPage(target)}
+            onClose={() => setMindMapModalOpen(false)}
+          />
+        )}
+
         {/* 选中文字翻译结果弹层 */}
         {selectionTranslation && (
           <div
+            ref={translationPopupRef}
             className="cw-reader-translation-popup"
             role="dialog"
             aria-label="选中文字翻译"
@@ -8520,41 +8800,6 @@ export default function PdfReader({
                 )
               })()}
             </div>
-            {selectionTranslation.status === 'done' &&
-              (() => {
-                const translation = selectionTranslation
-                return (
-                  <div className="cw-reader-translation-actions">
-                      <button
-                        type="button"
-                        className="cw-reader-translation-copy"
-                        onClick={() => {
-                          try {
-                            void navigator.clipboard?.writeText(translation.translatedText)
-                          } catch {
-                            /* 剪贴板不可用 */
-                          }
-                        }}
-                      >
-                        复制译文
-                      </button>
-                      <button
-                        type="button"
-                        className={`cw-reader-translation-term ${translation.termMode === 'collect-only' ? 'is-primary' : ''}`}
-                        onClick={() =>
-                          collectTermFromTranslation(translation.text, translation.translatedText)
-                        }
-                        title={
-                          translation.termMode === 'collect-only'
-                            ? '仅收藏模式：把原文与译文收藏到术语集，不会改变本次翻译'
-                            : '把原文与译文收藏到术语集，下次翻译按所选方式生效'
-                        }
-                      >
-                        收藏术语
-                      </button>
-                  </div>
-                )
-              })()}
             <div
               className="cw-reader-translation-resize"
               role="separator"
@@ -8568,6 +8813,71 @@ export default function PdfReader({
             />
           </div>
         )}
+
+        {/* 翻译操作按钮放在弹层外，避免与译文内容挤在同一个框里 */}
+        {selectionTranslation &&
+          selectionTranslation.status === 'done' &&
+          (() => {
+            const translation = selectionTranslation
+            const popupHeight = translationPopupHeight || translationBox.height
+            // 按钮放在翻译框下方（不放在顶部）；只有下方确实放不下时才回退到上方。
+            const belowTop = translation.top + popupHeight + 6
+            const actionsTop =
+              belowTop + 36 <= window.innerHeight - 4
+                ? belowTop
+                : Math.max(8, translation.top - 36)
+            return (
+              <div
+                className="cw-reader-translation-actions"
+                data-translation-actions="true"
+                style={{ left: translation.left, top: actionsTop }}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+              >
+                <button
+                  type="button"
+                  className="cw-reader-translation-copy cw-icon-btn"
+                  aria-label="复制译文"
+                  onClick={() => {
+                    try {
+                      void navigator.clipboard?.writeText(translation.translatedText)
+                    } catch {
+                      /* 剪贴板不可用 */
+                    }
+                  }}
+                  title="复制译文"
+                >
+                  <UiIcon name="copy" />
+                </button>
+                <button
+                  type="button"
+                  className="cw-reader-translation-highlight cw-icon-btn"
+                  aria-label="高亮选中并增加注释"
+                  onClick={highlightTranslationSelection}
+                  title="高亮选中并增加注释"
+                >
+                  <UiIcon name="highlight-plus" />
+                </button>
+                <button
+                  type="button"
+                  className={`cw-reader-translation-term cw-icon-btn ${translation.termMode === 'collect-only' ? 'is-primary' : ''}`}
+                  aria-label="收藏术语"
+                  onClick={() =>
+                    collectTermFromTranslation(translation.text, translation.translatedText)
+                  }
+                  title={
+                    translation.termMode === 'collect-only'
+                      ? '仅收藏模式：把原文与译文收藏到术语集，不会改变本次翻译'
+                      : '把原文与译文收藏到术语集，下次翻译按所选方式生效'
+                  }
+                >
+                  <UiIcon name="bookmark" />
+                </button>
+              </div>
+            )
+          })()}
 
         {/* 批注编辑弹层（高亮 / 下划线 / 注释 / 区域；文本批注改为 PDF 上原位编辑） */}
         {annotationPopup && popupAnnotation && popupAnnotation.kind !== 'text' && (

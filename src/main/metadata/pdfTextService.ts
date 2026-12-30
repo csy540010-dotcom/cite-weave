@@ -155,6 +155,41 @@ function mapFlow(text: string, original: NativeLine[], source: Source,
   })
 }
 
+/**
+ * 轻量逐页文本提取：只走 pdf.js 文本层，不做 Poppler / 版面分析。
+ * 供 AI 助手上下文与全文搜索使用，避免整篇论文因分析过重而超时导致「未提取到正文」。
+ */
+export async function extractPdfPageTexts(bytes: Uint8Array): Promise<string[]> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const assets = join(app.getAppPath(), 'node_modules', 'pdfjs-dist')
+  const task = pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    useSystemFonts: true,
+    disableFontFace: true,
+    cMapUrl: join(assets, 'cmaps') + '/',
+    cMapPacked: true,
+    standardFontDataUrl: join(assets, 'standard_fonts') + '/'
+  })
+  try {
+    const pdf = await task.promise
+    const out: string[] = []
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber)
+      const items = (await page.getTextContent().catch(() => ({ items: [] }))).items
+      let text = ''
+      for (const item of items) {
+        if (!('str' in item)) continue
+        text += item.str + (item.hasEOL ? '\n' : '')
+      }
+      out.push(normalizePdfText(text))
+      page.cleanup()
+    }
+    return out
+  } finally {
+    await task.destroy()
+  }
+}
+
 export async function extractPdf(bytes: Uint8Array, limit = 3): Promise<PdfExtract> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const assets = join(app.getAppPath(), 'node_modules', 'pdfjs-dist')

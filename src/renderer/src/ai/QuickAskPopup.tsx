@@ -7,6 +7,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import Markdown from './markdown'
+import { RailIcon } from '../browser/browserTools'
+import { UiIcon } from '../components/UiIcon'
 import type { QuickAskImage, QuickAskUpdate } from './quickAsk'
 
 export type QuickAskPopupProps = {
@@ -309,7 +311,7 @@ export default function QuickAskPopup({
         onPointerDown={onStartDrag}
       >
         <span className="cw-quickask-badge" aria-hidden="true">
-          AI
+          <RailIcon name="ai" />
         </span>
         <span className="cw-quickask-title">AI 助手</span>
         {mode === 'input' && quote.trim() && (
@@ -425,12 +427,25 @@ export default function QuickAskPopup({
               已同步到右侧 AI 栏
             </span>
             <span className="cw-quickask-actions">
-              <button type="button" disabled={!answer.trim()} onClick={copyAnswer}>
-                {copied ? '已复制' : '复制'}
+              <button
+                type="button"
+                className="cw-icon-btn"
+                disabled={!answer.trim()}
+                onClick={copyAnswer}
+                title={copied ? '已复制' : '复制回答'}
+                aria-label={copied ? '已复制' : '复制回答'}
+              >
+                <UiIcon name={copied ? 'check' : 'copy'} size={14} />
               </button>
               {onAskAgain && (
-                <button type="button" onClick={onAskAgain}>
-                  继续追问
+                <button
+                  type="button"
+                  className="cw-icon-btn"
+                  onClick={onAskAgain}
+                  title="继续追问"
+                  aria-label="继续追问"
+                >
+                  <UiIcon name="chat" size={14} />
                 </button>
               )}
             </span>

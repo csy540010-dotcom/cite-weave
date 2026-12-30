@@ -60,7 +60,7 @@ import {
 } from '../notes/richText'
 import ReaderTabBar, { type ReaderTabInfo } from '../reading/ReaderTabBar'
 import ReaderLeftSidebar, { type ReaderLeftTool } from '../reading/ReaderLeftSidebar'
-import { ReaderNotesFullscreen } from '../reading/ReaderNotesWorkspace'
+import { ReaderMindMapModal, ReaderNotesFullscreen } from '../reading/ReaderNotesWorkspace'
 import type { TermDraft } from '../reading/TerminologyPanel'
 import type {
   TermEntry,
@@ -741,6 +741,8 @@ export default function ClipEditorFullscreen({
 }: Props) {
   // 默认阅读态；双击中间纸页文字进入编辑。
   const [mode, setMode] = useState<'view' | 'edit'>('view')
+  /** 文章阅读态内容切换：原文 / AI 详细解读（样式与 PDF 阅读器「原文 / 译文」切换一致）。 */
+  const [articleView, setArticleView] = useState<'original' | 'summary'>('summary')
   const [title, setTitle] = useState(() => titleOf(record))
   const [summaryHtml, setSummaryHtml] = useState(() => summaryHtmlOf(record))
   const [aiKeywords, setAiKeywords] = useState<string[]>([])
@@ -893,6 +895,8 @@ export default function ClipEditorFullscreen({
   const searchRangesRef = useRef<Range[]>([])
   /** 左侧「思维导图 / 笔记」的全屏编辑窗口。 */
   const [notesFullscreen, setNotesFullscreen] = useState(false)
+  /** 思维导图专属框（Ctrl/⌘+Shift+M 唤出）。 */
+  const [mindMapOpen, setMindMapOpen] = useState(false)
   /** 专业术语集（内置插件 builtin.terminology）：与 PDF 阅读器共用同一份术语与「术语版 / 对照版 / 仅收藏」设置。 */
   const [terms, setTerms] = useState<TermEntry[]>([])
   const [termStatus, setTermStatus] = useState<TerminologyStatus | null>(null)
@@ -1330,8 +1334,13 @@ export default function ClipEditorFullscreen({
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKeyDown = (event: KeyboardEvent) => {
-      // 附件图片灯箱 / 全屏笔记弹窗打开时，键盘交给浮层自己处理（Esc 只关浮层，不退出阅读页）。
-      if (document.querySelector('.cw-clip-lightbox, .cw-notes-fullscreen-backdrop')) return
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
+        event.preventDefault()
+        setMindMapOpen((previous) => !previous)
+        return
+      }
+      // 附件图片灯箱 / 全屏笔记弹窗 / 思维导图专属框打开时，键盘交给浮层自己处理。
+      if (document.querySelector('.cw-clip-lightbox, .cw-notes-fullscreen-backdrop, .cw-mindmap-modal-backdrop')) return
       const target = event.target instanceof HTMLElement ? event.target : null
       const typing = Boolean(
         target &&
@@ -3184,6 +3193,31 @@ export default function ClipEditorFullscreen({
           {mode === 'view' && <span className="cw-reader-toolbar-sep" aria-hidden="true" />}
 
           {mode === 'view' && (
+            <div className="cw-reader-view-switch" role="group" aria-label="原文与 AI 解读切换">
+              <button
+                type="button"
+                className={articleView === 'original' ? 'active' : ''}
+                data-action="article-view-original"
+                aria-pressed={articleView === 'original'}
+                onClick={() => setArticleView('original')}
+                title="查看文章原文"
+              >
+                原文
+              </button>
+              <button
+                type="button"
+                className={articleView === 'summary' ? 'active' : ''}
+                data-action="article-view-summary"
+                aria-pressed={articleView === 'summary'}
+                onClick={() => setArticleView('summary')}
+                title="查看 AI 详细解读"
+              >
+                AI解读
+              </button>
+            </div>
+          )}
+
+          {mode === 'view' && (
             <div className="cw-reader-pill cw-reader-annotools" aria-label="批注工具"
               onMouseDown={event => event.preventDefault()}>
               <TextAnnotationTools
@@ -3416,6 +3450,7 @@ export default function ClipEditorFullscreen({
             selectedText={selectedText}
             rootTitle={pageTitle || '文章'}
             onExpandNotes={() => setNotesFullscreen(true)}
+            onOpenMindMap={() => setMindMapOpen(true)}
             annotations={annotations}
             activeAnnotationId={activeAnnotationId}
             onSelectAnnotation={(id) => locateClipAnnotation(id)}
@@ -3605,6 +3640,22 @@ export default function ClipEditorFullscreen({
                                     <span>原文链接 · {linkHost}</span>
                                   </button>
                                 )}
+                                {articleView === 'original' ? (
+                                  <section className="cw-clip-summary cw-clip-original-view">
+                                    <div className="cw-clip-summary-head">
+                                      <div className="cw-clip-section-label">文章原文</div>
+                                    </div>
+                                    {originalText ? (
+                                      <div className="cw-clip-original">
+                                        {originalParagraphs.map((line, index) => <p key={index}>{line}</p>)}
+                                      </div>
+                                    ) : (
+                                      <div className="cw-clip-empty">
+                                        <p>这篇文章没有保存原文正文。</p>
+                                      </div>
+                                    )}
+                                  </section>
+                                ) : (
                                 <section className="cw-clip-summary">
                                   <div className="cw-clip-summary-head">
                                     <div className="cw-clip-section-label">AI 详细解读</div>
@@ -3631,14 +3682,15 @@ export default function ClipEditorFullscreen({
                                     </div>
                                   ) : (
                                     <div className="cw-clip-empty">
-                                      {summaryBusy && <p>正在生成详细解读…</p>}
-                                      {originalText && <section className="cw-clip-original">
-                                        <h3>文章原文</h3>
-                                        {originalParagraphs.map((line, index) => <p key={index}>{line}</p>)}
-                                      </section>}
+                                      {summaryBusy ? (
+                                        <p>正在生成详细解读…</p>
+                                      ) : (
+                                        <p>还没有 AI 详细解读，可点击上方回旋按钮重新生成，或切换到「原文」查看正文。</p>
+                                      )}
                                     </div>
                                   )}
                                 </section>
+                                )}
                               </>
                             )}
                             {mode === 'view' && underlineSegments.length > 0 && (
@@ -4762,6 +4814,14 @@ export default function ClipEditorFullscreen({
             title={pageTitle || '文章'}
             page={1}
             onClose={() => setNotesFullscreen(false)}
+          />
+        )}
+        {mindMapOpen && (
+          <ReaderMindMapModal
+            docKey={clipDocKey}
+            title={pageTitle || '文章'}
+            page={1}
+            onClose={() => setMindMapOpen(false)}
           />
         )}
         {immersive && (

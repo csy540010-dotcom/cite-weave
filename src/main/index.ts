@@ -1,6 +1,6 @@
 // 必须是第一个导入：在其它模块读取 app.getPath('userData') 之前完成自定义数据目录的迁移与切换
 import './userDataLocation'
-import { extractPdf } from './metadata/pdfTextService'
+import { extractPdfPageTexts } from './metadata/pdfTextService'
 import { app, shell, BrowserWindow, ipcMain, globalShortcut, Menu, type MenuItemConstructorOptions } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -537,7 +537,7 @@ function registerAttachmentHandlers(): void {
 
   ipcMain.handle('pdf:page-texts', async (_event, bytes: Uint8Array) => {
     if (!(bytes instanceof Uint8Array)) throw new Error('PDF 数据无效')
-    return (await extractPdf(bytes, Infinity)).pageTexts
+    return extractPdfPageTexts(bytes)
   })
 
   ipcMain.handle('attachment:read', (_event, payload: { path: string }) => {

@@ -6,6 +6,7 @@
  */
 import { Fragment, useState, type ReactElement, type ReactNode } from 'react'
 import katex from 'katex'
+import { UiIcon } from '../components/UiIcon'
 import 'katex/dist/katex.min.css'
 
 export type MarkdownOptions = {
@@ -142,6 +143,23 @@ function highlightCode(code: string, lang: string): ReactNode[] {
   return out
 }
 
+/**
+ * 清理 TXT 块里残留的 Markdown 标记（标题 ###、加粗 ** / __、行内代码 `），
+ * 只去掉标记本身，保留原始换行、缩进与空行，避免破坏 AI 整理出的 TXT 结构。
+ */
+function cleanPlainTextMarkup(text: string): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^(\s*)#{1,6}\s+/, '$1')
+        .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+        .replace(/__([^_\n]+)__/g, '$1')
+        .replace(/`([^`\n]+)`/g, '$1')
+    )
+    .join('\n')
+}
+
 function CodeBlock({
   code,
   lang,
@@ -154,9 +172,11 @@ function CodeBlock({
   const [copied, setCopied] = useState(false)
   const label = lang.trim() || 'text'
   const plain = isPlainLang(label)
+  // TXT 代码块展示 / 复制 / 写入注释时去掉 Markdown 标记，但保留换行、缩进与空行结构。
+  const displayCode = plain ? cleanPlainTextMarkup(code) : code
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(code)
+      await navigator.clipboard.writeText(displayCode)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
@@ -164,34 +184,38 @@ function CodeBlock({
     }
   }
   return (
-    <div className="cw-ai-codeblock">
+    <div className={`cw-ai-codeblock${plain ? ' is-plain' : ''}`}>
       <div className="cw-ai-codeblock-head">
-        <span className="cw-ai-codeblock-lang">{label}</span>
+        {plain ? (
+          <span className="cw-ai-codeblock-lang" aria-hidden="true" />
+        ) : (
+          <span className="cw-ai-codeblock-lang">{label}</span>
+        )}
         <span className="cw-ai-codeblock-actions">
-          {plain && onSaveAnnotation && code.trim() && (
+          {plain && onSaveAnnotation && displayCode.trim() && (
             <button
               type="button"
-              className="cw-ai-codeblock-copy"
-              onClick={() => void onSaveAnnotation(code)}
+              className="cw-ai-codeblock-copy cw-icon-btn"
+              onClick={() => void onSaveAnnotation(displayCode)}
               aria-label="写入注释"
-              title="把这块 TXT 原样写入当前文献的注释（保留换行、缩进与空行）"
+              title="写入注释（保留换行、缩进与空行）"
             >
-              写入注释
+              <UiIcon name="note-plus" size={14} />
             </button>
           )}
           <button
             type="button"
-            className="cw-ai-codeblock-copy"
+            className="cw-ai-codeblock-copy cw-icon-btn"
             onClick={() => void copy()}
-            aria-label="复制代码"
-            title="复制代码"
+            aria-label={copied ? '已复制' : '复制'}
+            title={copied ? '已复制' : '复制'}
           >
-            {copied ? '已复制' : '复制'}
+            <UiIcon name={copied ? 'check' : 'copy'} size={14} />
           </button>
         </span>
       </div>
       <pre className="cw-ai-pre">
-        <code>{highlightCode(code, label)}</code>
+        <code>{plain ? displayCode : highlightCode(code, label)}</code>
       </pre>
     </div>
   )
