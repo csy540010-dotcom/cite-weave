@@ -11,6 +11,8 @@ import 'katex/dist/katex.min.css'
 export type MarkdownOptions = {
   onCite?: (page: number) => void
   onOpenLink?: (url: string) => void
+  /** 代码块（尤其是 AI 整理出的 text / TXT）一键原样写入当前文献注释 */
+  onSaveCodeBlock?: (code: string) => void | Promise<void>
 }
 
 const INLINE_PATTERN =
@@ -140,9 +142,18 @@ function highlightCode(code: string, lang: string): ReactNode[] {
   return out
 }
 
-function CodeBlock({ code, lang }: { code: string; lang: string }): ReactElement {
+function CodeBlock({
+  code,
+  lang,
+  onSaveAnnotation
+}: {
+  code: string
+  lang: string
+  onSaveAnnotation?: (code: string) => void | Promise<void>
+}): ReactElement {
   const [copied, setCopied] = useState(false)
   const label = lang.trim() || 'text'
+  const plain = isPlainLang(label)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code)
@@ -156,15 +167,28 @@ function CodeBlock({ code, lang }: { code: string; lang: string }): ReactElement
     <div className="cw-ai-codeblock">
       <div className="cw-ai-codeblock-head">
         <span className="cw-ai-codeblock-lang">{label}</span>
-        <button
-          type="button"
-          className="cw-ai-codeblock-copy"
-          onClick={() => void copy()}
-          aria-label="复制代码"
-          title="复制代码"
-        >
-          {copied ? '已复制' : '复制'}
-        </button>
+        <span className="cw-ai-codeblock-actions">
+          {plain && onSaveAnnotation && code.trim() && (
+            <button
+              type="button"
+              className="cw-ai-codeblock-copy"
+              onClick={() => void onSaveAnnotation(code)}
+              aria-label="写入注释"
+              title="把这块 TXT 原样写入当前文献的注释（保留换行、缩进与空行）"
+            >
+              写入注释
+            </button>
+          )}
+          <button
+            type="button"
+            className="cw-ai-codeblock-copy"
+            onClick={() => void copy()}
+            aria-label="复制代码"
+            title="复制代码"
+          >
+            {copied ? '已复制' : '复制'}
+          </button>
+        </span>
       </div>
       <pre className="cw-ai-pre">
         <code>{highlightCode(code, label)}</code>
@@ -284,9 +308,10 @@ function renderInline(
 export default function Markdown({
   text,
   onCite,
-  onOpenLink
+  onOpenLink,
+  onSaveCodeBlock
 }: { text: string } & MarkdownOptions): ReactElement | null {
-  const options: MarkdownOptions = { onCite, onOpenLink }
+  const options: MarkdownOptions = { onCite, onOpenLink, onSaveCodeBlock }
   const lines = (text || '').replace(/\r\n/g, '\n').split('\n')
   const blocks: ReactNode[] = []
   let cursor = 0
@@ -316,7 +341,14 @@ export default function Markdown({
         cursor += 1
       }
       if (cursor < lines.length) cursor += 1
-      blocks.push(<CodeBlock key={`code${key++}`} code={codeLines.join('\n')} lang={lang} />)
+      blocks.push(
+        <CodeBlock
+          key={`code${key++}`}
+          code={codeLines.join('\n')}
+          lang={lang}
+          onSaveAnnotation={onSaveCodeBlock}
+        />
+      )
       continue
     }
 

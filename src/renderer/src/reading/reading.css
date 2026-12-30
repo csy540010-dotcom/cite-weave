@@ -3248,8 +3248,8 @@
   overflow: hidden;
   padding: 3px 6px;
   border-radius: 4px;
-  background: #f7f4fd;
-  color: #5b3fa8;
+  background: #eaf7f1;
+  color: #1c6b52;
   font-size: 11px;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -3332,6 +3332,11 @@
   border-style: dashed;
   border-color: #b9d9ee;
   background: #f8fcff;
+}
+
+/* AI 写入的长 TXT 批注：卡片内多显示几行，仍可点「查看全文」展开完整内容 */
+.cw-reader-anno-card.is-ai .cw-reader-anno-quote {
+  -webkit-line-clamp: 8;
 }
 
 .cw-reader-anno-card.is-ai.active {
@@ -3457,8 +3462,8 @@
   margin-top: 10px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: #f7f4fd;
-  color: #5b3fa8;
+  background: #eaf7f1;
+  color: #1c6b52;
   white-space: pre-wrap;
 }
 
@@ -3471,7 +3476,7 @@
 .cw-reader-anno-viewer-comment-label {
   display: block;
   margin-bottom: 2px;
-  color: #8a76c9;
+  color: #3d9276;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;

@@ -1845,6 +1845,12 @@
   text-transform: lowercase;
 }
 
+.cw-ai-codeblock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .cw-ai-codeblock-copy {
   height: 20px;
   padding: 0 7px;

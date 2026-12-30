@@ -2644,6 +2644,22 @@ export default function AiAssistantPanel({
     }
   }
 
+  /** 把 AI 回答中的 text / TXT 代码块原样写入当前文献的批注（保留每一行与缩进）。 */
+  const saveCodeBlockToAnnotation = async (code: string) => {
+    if (!code.trim()) return
+    if (!onSaveAnnotation) {
+      showNotice('请先在阅读器中打开这篇文献的 PDF，再写入注释')
+      return
+    }
+    const page = citedPage(code) || pageRef.current || 1
+    try {
+      const result = await onSaveAnnotation(code, page)
+      showNotice(result.message || (result.ok ? '已写入注释' : '写入注释失败'))
+    } catch (error) {
+      showNotice(`写入注释失败：${error instanceof Error ? error.message : '未知错误'}`)
+    }
+  }
+
   const removeExtra = (id: string) =>
     setExtras((previous) => previous.filter((item) => item.id !== id))
 
@@ -3456,6 +3472,7 @@ export default function AiAssistantPanel({
                           onOpenLink={(url) => {
                             void window.api.openExternalUrl?.(url)
                           }}
+                          onSaveCodeBlock={(code) => void saveCodeBlockToAnnotation(code)}
                         />
                       )}
                       {message.role === 'assistant' &&
@@ -3549,7 +3566,7 @@ export default function AiAssistantPanel({
                                     type="button"
                                     className="cw-ai-save-note"
                                     onClick={() => void saveAnswerToAnnotation(message)}
-                                    title="把这条回答整理为纯文本写入当前页的批注（左侧「批注」注释区，去掉 ##、** 等标记）"
+                                    title="把这条回答原样写入当前页的批注（左侧「批注」注释区，保留换行、缩进与编号）"
                                   >
                                     写入注释
                                   </button>
