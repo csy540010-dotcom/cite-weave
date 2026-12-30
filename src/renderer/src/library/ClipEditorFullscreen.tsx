@@ -1,6 +1,6 @@
 /**
  * 文章 / 视频笔记的全屏阅读页（外壳与布局与文献库 PDF 阅读器一致）：
- * - 顶栏：标签栏（文章库 + 当前文章标签）与工具条（沉浸阅读、缩放、宽度/整页、阅读计时、退出）；
+ * - 顶栏：标签栏（文章库 + 当前文章标签）与工具条（缩放、宽度/整页、批注、更多、搜索、阅读计时；与文献 PDF 阅读器同款），编辑态显示「退出编辑」；
  * - 左侧栏：直接复用 PDF 阅读器的左侧栏组件（目录 / 缩略图 / 批注 / 思维导图 / 术语集），默认收起只留图标条；
  * - 中间：AI 生成的内容（标题、元信息与理解性整理），像 PDF 纸页一样单栏阅读与缩放；
  * - 右侧栏：与 PDF 阅读器同款右侧栏——「信息」（来源、作者、链接与字数）、内置浏览器、AI 助手与官方插件入口；
@@ -8,8 +8,9 @@
  * - 批注与笔记：阅读态选中纸页文字可高亮 / 下划线 / 写批注 / 收藏术语 / AI 浮框提问 / 拖动两端手柄调整范围，
  *   顶栏「文本」可在纸页任意位置放置文本批注（可拖动、缩放、旋转、改色、删除），与 PDF 阅读器共用批注存储（docKey 为 clip:<文章 id>），
  *   左侧「批注」面板可查看、编辑、置顶、删除并定位引文；左侧「思维导图」按同一 docKey 保存阅读笔记；
- * - 阅读态不放「编辑」按钮：双击中间纸页文字进入编辑（标题输入框 + 复用「笔记」模块的 RichTextEditor 编辑 AI 详细解读，
- * - 编辑态工具条出现「取消」「保存 (Ctrl+S)」，Esc 取消回阅读，Ctrl+S 保存并回阅读；
+ * - 阅读态不放「编辑」按钮：双击标题进入编辑（标题输入框 + 复用「笔记」模块的 RichTextEditor 编辑 AI 详细解读，
+ *   AI 详细解读区域本身不进入编辑，改由标题旁的回旋按钮重新生成）；
+ * - 编辑态自动保存，点「退出编辑」或按 Esc 回阅读；
  * - 支持 Ctrl +/- 缩放、Ctrl+0 适合宽度、Ctrl+滚轮缩放、空格/中键拖拽平移、
  *   Enter 沉浸阅读、Esc 退出沉浸或关闭；
  * - 解读保存为独立的 clipInterpretationHtml 与 clipInterpretation，不改摘要。
@@ -28,7 +29,7 @@ import {
 import TextAnnotationTools from '../reading/TextAnnotationTools'
 import AnnotationColorWheel from '../reading/AnnotationColorWheel'
 import ReaderFreeWrite from '../reading/ReaderFreeWrite'
-import { ScissorsIcon, ScreenshotOverlay, ScreenshotScissors, type ShotCrop } from '../reading/ScreenshotTools'
+import { ScreenshotOverlay, ScreenshotScissors, type ShotCrop } from '../reading/ScreenshotTools'
 import {
   FREE_WRITE_CHANGE_EVENT,
   FREE_WRITE_COLORS,
@@ -717,6 +718,17 @@ function ClipReadingTimer({ onClose }: { onClose: () => void }) {
   )
 }
 
+function RegenerateIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path d="M20 12a8 8 0 1 1-2.3-5.7"
+        fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M20 4v4.5h-4.5"
+        fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 export default function ClipEditorFullscreen({
   record,
   onUpdate,
@@ -889,6 +901,8 @@ export default function ClipEditorFullscreen({
 
   const recordRef = useRef(record)
   recordRef.current = record
+  /** 已尝试自动生成详细解读的文章 ID，避免同一篇重复调用 AI。 */
+  const autoInterpretedRef = useRef<string>('')
   const draftsRef = useRef({ title, summaryHtml, aiKeywords })
   draftsRef.current = { title, summaryHtml, aiKeywords }
   const zoomRef = useRef(zoom)
@@ -1387,6 +1401,11 @@ export default function ClipEditorFullscreen({
           window.getSelection()?.removeAllRanges()
           return
         }
+        if (freeWriteMenuOpen) {
+          event.preventDefault()
+          setFreeWriteMenuOpen(false)
+          return
+        }
         event.preventDefault()
         if (mode === 'edit') finishEdit()
         else if (immersive) setImmersive(false)
@@ -1454,7 +1473,7 @@ export default function ClipEditorFullscreen({
     }
     // saveEdit / cancelEdit / zoomBy / applyFit 内部读取 ref 与函数式 state，只需随 mode/immersive 重绑
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, immersive, onClose])
+  }, [mode, immersive, onClose, freeWriteMenuOpen])
 
   // 空格/中键拖拽平移画布。
   const handleScrollPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3023,12 +3042,13 @@ export default function ClipEditorFullscreen({
     window.addEventListener('pointercancel', onUp)
   }
 
-  /** 阅读态双击中间纸页文字进入编辑（按钮/链接上的双击除外）。 */
+  /** 阅读态只双击标题进入编辑；AI 详细解读不进入编辑模式，避免误触。 */
   const handlePaperDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (mode !== 'view') return
     const target = event.target as HTMLElement | null
-    if (target?.closest('button, a, .cw-clip-gallery-section')) return
-    startEdit(target?.closest('.cw-clip-title') ? 'title' : 'summary')
+    if (!target?.closest('.cw-clip-title')) return
+    if (target.closest('button, a, .cw-clip-gallery-section')) return
+    startEdit('title')
   }
 
   /** 右侧栏按钮：再次点击当前项收起面板，点另一项切换并展开（与 PDF 阅读器右侧栏一致）。 */
@@ -3078,6 +3098,17 @@ export default function ClipEditorFullscreen({
     }
   }
 
+  /** 导入后的文章若还没有详细解读，打开阅读页即自动生成一次（无需手动点按钮）。 */
+  useEffect(() => {
+    const current = recordRef.current
+    if (autoInterpretedRef.current === current.id) return
+    if (summaryHtmlOf(current) || !current.clipText?.trim() || !readAiConfigForTranslation()) return
+    autoInterpretedRef.current = current.id
+    void regenerateSummary()
+    // 只按文章切换触发一次；生成过程中记录更新不会重入
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record.id])
+
   const infoRows: Array<{ label: string; value: string }> = [
     { label: '标题', value: pageTitle || '未命名文章' },
     { label: '来源', value: sourceLabel || '—' },
@@ -3109,20 +3140,8 @@ export default function ClipEditorFullscreen({
           onClose={handleExit}
         />
 
-        <div className="cw-reader-toolbar">
-          {mode === 'view' ? (
-            <>
-              <button
-                type="button"
-                className="cw-reader-btn cw-reader-immersive-toggle"
-                data-action="immersive"
-                onClick={() => setImmersive(true)}
-                title="沉浸阅读：Enter 进入，Esc 退出"
-              >
-                沉浸阅读
-              </button>
-            </>
-          ) : (
+        <div className={`cw-reader-toolbar${mode === 'view' ? ' is-pdf' : ''}`}>
+          {mode === 'edit' && (
             <span
               className={`cw-clip-autosave is-${autoSaveState}`}
               data-autosave-state={autoSaveState}
@@ -3137,14 +3156,13 @@ export default function ClipEditorFullscreen({
             </span>
           )}
 
-          <div className="cw-reader-group cw-reader-zoom">
-            <button type="button" onClick={() => zoomBy(-0.15)} title="缩小（Ctrl -）">
-              −
-            </button>
+          <div className="cw-reader-pill cw-reader-zoom" role="group" aria-label="缩放">
+            <button type="button" onClick={() => zoomBy(-0.15)} title="缩小（Ctrl -）" aria-label="缩小">−</button>
             <span className="cw-reader-zoom-value">{zoomPercent}%</span>
-            <button type="button" onClick={() => zoomBy(0.15)} title="放大（Ctrl +）">
-              ＋
-            </button>
+            <button type="button" onClick={() => zoomBy(0.15)} title="放大（Ctrl +）" aria-label="放大">＋</button>
+          </div>
+
+          <div className="cw-reader-pill cw-reader-fit" role="group" aria-label="页面适配">
             <button
               type="button"
               className={fitMode === 'width' ? 'active' : ''}
@@ -3163,8 +3181,10 @@ export default function ClipEditorFullscreen({
             </button>
           </div>
 
+          {mode === 'view' && <span className="cw-reader-toolbar-sep" aria-hidden="true" />}
+
           {mode === 'view' && (
-            <div className="cw-reader-group cw-reader-annotools" aria-label="批注工具"
+            <div className="cw-reader-pill cw-reader-annotools" aria-label="批注工具"
               onMouseDown={event => event.preventDefault()}>
               <TextAnnotationTools
                 annotationColor={activeMark?.color ?? selColor}
@@ -3173,9 +3193,13 @@ export default function ClipEditorFullscreen({
                   if (activeMark) updateClipAnnotation(activeMark.id, { color: value || DEFAULT_ANNOTATION_COLOR })
                 }}
                 selectionInfo={!!selectionBar || !!activeMark}
-                handleCreateAnnotation={kind => {
-                  if (activeMark) updateClipAnnotation(activeMark.id, { kind })
-                  else createClipAnnotation(kind)
+                handleCreateAnnotation={(kind, colorOverride) => {
+                  if (activeMark) {
+                    updateClipAnnotation(activeMark.id, {
+                      ...(kind ? { kind } : {}),
+                      ...(colorOverride ? { color: colorOverride } : {})
+                    })
+                  } else createClipAnnotation(kind, undefined, colorOverride)
                 }}
               />
               <button
@@ -3219,73 +3243,94 @@ export default function ClipEditorFullscreen({
             </div>
           )}
 
+          {mode === 'view' && <span className="cw-reader-toolbar-sep" aria-hidden="true" />}
+
           {mode === 'view' && (
-            <div className="cw-reader-freewrite-wrap">
+            <div className="cw-reader-more-wrap">
               <button
                 type="button"
-                className={`cw-reader-btn cw-reader-freewrite-btn ${
-                  freeWriteActive || whiteboardOpen ? 'active' : ''
-                }`}
-                data-action="free-write"
+                className={`cw-reader-btn cw-reader-more-btn ${freeWriteMenuOpen ? 'active' : ''} ${splitMode !== 'none' || freeWriteActive || whiteboardOpen ? 'has-split' : ''}`}
+                data-action="more"
                 aria-haspopup="menu"
                 aria-expanded={freeWriteMenuOpen}
                 onClick={() => setFreeWriteMenuOpen((value) => !value)}
-                title="自由写：选择在文章纸页上直接书写或悬浮白板"
+                title="更多：沉浸阅读 / 分栏 / 截图问 AI / 自由写（文章 / 白板）"
               >
-                自由写
+                更多
                 <span className="cw-reader-freewrite-caret" aria-hidden="true" />
               </button>
               {freeWriteMenuOpen && (
-                <div className="cw-reader-freewrite-menu" role="menu" aria-label="自由写模式">
+                <div className="cw-reader-more-menu" role="menu" aria-label="更多阅读入口">
+                  <div className="cw-reader-more-section">视图</div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-action="immersive"
+                    onClick={() => {
+                      setFreeWriteMenuOpen(false)
+                      setImmersive(true)
+                    }}
+                  >
+                    <span className="cw-reader-more-label">沉浸阅读</span>
+                    <span className="cw-reader-more-keys"><kbd>Enter</kbd></span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-action="split"
+                    className={splitMode !== 'none' ? 'is-active' : ''}
+                    onClick={() => { setFreeWriteMenuOpen(false); cycleSplit() }}
+                  >
+                    <span className="cw-reader-more-label">
+                      分栏
+                      {splitMode !== 'none' && <span className="cw-reader-more-state">{splitMode === 'lr' ? '左右' : '上下'}</span>}
+                    </span>
+                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>L</kbd></span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-action="screenshot-ai"
+                    className={shotArmed ? 'is-active' : ''}
+                    disabled={shotBusy || Boolean(shotOverlay)}
+                    onClick={(event) => {
+                      setFreeWriteMenuOpen(false)
+                      handleShotArmClick(event)
+                    }}
+                  >
+                    <span className="cw-reader-more-label">截图问 AI</span>
+                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>A</kbd></span>
+                  </button>
+                  <div className="cw-reader-more-section">自由写</div>
                   <button
                     type="button"
                     role="menuitem"
                     data-freewrite-mode="page"
+                    className={freeWriteActive ? 'is-active' : ''}
                     onClick={enterFreeWrite}
                   >
-                    <strong>文章</strong>
-                    <span>在文章纸页上直接书写</span>
+                    <span className="cw-reader-more-label">
+                      在文章纸页上直接书写
+                      {freeWriteActive && <span className="cw-reader-more-state">进行中</span>}
+                    </span>
+                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>W</kbd></span>
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     data-freewrite-mode="whiteboard"
+                    className={whiteboardOpen ? 'is-active' : ''}
                     onClick={openWhiteboard}
                   >
-                    <strong>白板</strong>
-                    <span>悬浮无限纸，不遮挡文章</span>
+                    <span className="cw-reader-more-label">
+                      悬浮无限纸，不遮挡文章
+                      {whiteboardOpen && <span className="cw-reader-more-state">已打开</span>}
+                    </span>
+                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>B</kbd></span>
                   </button>
                 </div>
               )}
             </div>
-          )}
-
-          {mode === 'view' && (
-            <button
-              type="button"
-              className={`cw-reader-btn cw-reader-shot-toggle ${shotArmed ? 'active' : ''}`}
-              data-action="screenshot-ai"
-              aria-pressed={shotArmed}
-              disabled={shotBusy || Boolean(shotOverlay)}
-              onClick={handleShotArmClick}
-              aria-label="截图问 AI"
-              title="截图问 AI：点击后浮出剪刀按钮，在浮出的剪刀上点一下即可框选当前窗口（不保存，直接发给 AI）"
-            >
-              <ScissorsIcon size={16} />
-            </button>
-          )}
-
-          {mode === 'view' && (
-            <button
-              type="button"
-              className={`cw-reader-btn cw-reader-split-toggle ${splitMode !== 'none' ? 'active' : ''}`}
-              data-action="split-toggle"
-              aria-pressed={splitMode !== 'none'}
-              onClick={cycleSplit}
-              title="分栏：关闭 / 左右分栏 / 上下分栏（两栏各自独立滚动，便于对照文章不同段落）"
-            >
-              {splitMode === 'none' ? '分栏' : splitMode === 'lr' ? '左右分栏' : '上下分栏'}
-            </button>
           )}
 
           {mode === 'view' && (
@@ -3342,18 +3387,18 @@ export default function ClipEditorFullscreen({
             </div>
           )}
 
-          {mode === 'view' && <span className="cw-clip-toolbar-hint">双击文字编辑</span>}
-
           {!timerClosed && <ClipReadingTimer onClose={() => setTimerClosed(true)} />}
 
-          <button
-            type="button"
-            className="cw-reader-btn cw-reader-close"
-            onClick={handleExit}
-            title="退出阅读页（编辑中的改动会自动保存）"
-          >
-            退出
-          </button>
+          {mode === 'edit' && (
+            <button
+              type="button"
+              className="cw-reader-btn cw-reader-close"
+              onClick={finishEdit}
+              title="退出编辑模式，回到阅读视图（改动会自动保存）"
+            >
+              退出编辑
+            </button>
+          )}
         </div>
 
         <div className="cw-reader-shell" ref={shellRef}>
@@ -3493,17 +3538,13 @@ export default function ClipEditorFullscreen({
                                   <div className="clip-editor-tools">
                                     <button
                                       type="button"
-                                      className="clip-editor-tool"
+                                      className={`clip-regen-btn${summaryBusy ? ' is-busy' : ''}`}
                                       disabled={summaryBusy}
-                                      onClick={() => {
-                                        void regenerateSummary()
-                                      }}
+                                      title="重新生成 AI 详细解读"
+                                      aria-label="重新生成 AI 详细解读"
+                                      onClick={() => void regenerateSummary()}
                                     >
-                                      {summaryBusy
-                                        ? 'AI 正在整理…'
-                                        : displaySummary || summaryTouchedRef.current
-                                          ? '重新整理'
-                                          : 'AI 详细解读'}
+                                      <RegenerateIcon />
                                     </button>
                                   </div>
                                 </div>
@@ -3516,12 +3557,9 @@ export default function ClipEditorFullscreen({
                                       scheduleAutoSave()
                                     }}
                                     onSave={persistDrafts}
-                                    placeholder="直接填写或让 AI 详细解读（对文章的解读，可分小标题与要点）；支持 Markdown 快捷输入（# 标题、- 列表、> 引用、``` 代码块）"
+                                    placeholder=""
                                     ariaLabel="AI 详细解读"
                                   />
-                                </div>
-                                <div className="clip-editor-hint">
-                                  AI 详细解读是对文章的解读：分节把背景、方法、结果与结论讲透（可用 ## 小标题与 - 要点）；右侧可对照原文。修改会自动保存，Esc 回到阅读
                                 </div>
                                 {summaryError && (
                                   <div className="clip-editor-error" role="alert">
@@ -3567,8 +3605,20 @@ export default function ClipEditorFullscreen({
                                     <span>原文链接 · {linkHost}</span>
                                   </button>
                                 )}
-                                <section className="cw-clip-summary" title="双击文字编辑 AI 详细解读">
-                                  <div className="cw-clip-section-label">AI 详细解读</div>
+                                <section className="cw-clip-summary">
+                                  <div className="cw-clip-summary-head">
+                                    <div className="cw-clip-section-label">AI 详细解读</div>
+                                    <button
+                                      type="button"
+                                      className={`clip-regen-btn${summaryBusy ? ' is-busy' : ''}`}
+                                      disabled={summaryBusy}
+                                      title="重新生成 AI 详细解读"
+                                      aria-label="重新生成 AI 详细解读"
+                                      onClick={() => void regenerateSummary()}
+                                    >
+                                      <RegenerateIcon />
+                                    </button>
+                                  </div>
                                   {readHtml ? (
                                     <div
                                       className="clip-rich"
@@ -3581,8 +3631,7 @@ export default function ClipEditorFullscreen({
                                     </div>
                                   ) : (
                                     <div className="cw-clip-empty">
-                                      <button className="cw-reader-btn" onClick={() => startEdit('summary')}>撰写或生成详细解读</button>
-                                      {record.abstract && <p>已有摘要保留在文章库侧栏。生成解读将使用原文。</p>}
+                                      {summaryBusy && <p>正在生成详细解读…</p>}
                                       {originalText && <section className="cw-clip-original">
                                         <h3>文章原文</h3>
                                         {originalParagraphs.map((line, index) => <p key={index}>{line}</p>)}
@@ -4098,7 +4147,19 @@ export default function ClipEditorFullscreen({
                                 )}
                                 <div className="cw-clip-divider" />
                                 <section className="cw-clip-summary">
-                                  <div className="cw-clip-section-label">AI 详细解读</div>
+                                  <div className="cw-clip-summary-head">
+                                    <div className="cw-clip-section-label">AI 详细解读</div>
+                                    <button
+                                      type="button"
+                                      className={`clip-regen-btn${summaryBusy ? ' is-busy' : ''}`}
+                                      disabled={summaryBusy}
+                                      title="重新生成 AI 详细解读"
+                                      aria-label="重新生成 AI 详细解读"
+                                      onClick={() => void regenerateSummary()}
+                                    >
+                                      <RegenerateIcon />
+                                    </button>
+                                  </div>
                                   {readHtml ? (
                                     <div
                                       className="clip-rich"
@@ -4110,7 +4171,7 @@ export default function ClipEditorFullscreen({
                                     </div>
                                   ) : (
                                     <div className="cw-clip-empty">
-                                      <p>还没有 AI 详细解读，可在左侧主栏双击文字编辑或生成。</p>
+                                      {summaryBusy && <p>正在生成详细解读…</p>}
                                     </div>
                                   )}
                                 </section>

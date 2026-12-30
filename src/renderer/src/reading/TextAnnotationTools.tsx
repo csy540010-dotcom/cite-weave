@@ -8,7 +8,7 @@ export default function TextAnnotationTools({
   annotationColor: string
   setAnnotationColor: (value: string) => void
   selectionInfo: boolean
-  handleCreateAnnotation: (kind: 'highlight' | 'underline') => void
+  handleCreateAnnotation: (kind: 'highlight' | 'underline', colorOverride?: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -23,59 +23,53 @@ export default function TextAnnotationTools({
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
 
+  const pickHighlightColor = (color: string) => {
+    setAnnotationColor(color)
+    handleCreateAnnotation('highlight', color)
+    setOpen(false)
+  }
+
   return (
     <>
-      <div className="cw-reader-color-picker" ref={wrapRef}>
+      <div className={`cw-reader-color-picker${open ? ' active' : ''}`} ref={wrapRef}>
         <button
           type="button"
-          className="cw-reader-color-trigger"
+          data-annotation-action="highlight"
+          disabled={!selectionInfo}
           aria-haspopup="dialog"
           aria-expanded={open}
-          aria-label="批注颜色"
-          title="批注颜色"
-          data-annotation-action="color"
+          title="高亮选中文字并选择颜色"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => setOpen((value) => !value)}
         >
-          <span className="cw-reader-color-trigger-dot" style={{ background: currentColor }} />
-          <span className="cw-reader-color-trigger-caret" aria-hidden="true" />
+          高亮
         </button>
         {open && (
-          <div className="cw-reader-color-pop" role="dialog" aria-label="选择批注颜色">
-            <div className="cw-reader-color-dots" role="group" aria-label="批注颜色">
-              {ANNOTATION_COLORS.map((color) => {
-                const active = annotationColor === color.value
-                return (
-                  <button
-                    key={color.id}
-                    type="button"
-                    className={`cw-reader-color-dot ${active ? 'active' : ''}`}
-                    style={{ background: color.value }}
-                    title={active ? `取消${color.label}（恢复默认颜色）` : `批注颜色：${color.label}`}
-                    aria-label={active ? `取消${color.label}（恢复默认颜色）` : `批注颜色：${color.label}`}
-                    aria-pressed={active}
-                    data-color={color.id}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setAnnotationColor(active ? '' : color.value)
-                      setOpen(false)
-                    }}
-                  />
-                )
-              })}
+          <div className="cw-reader-color-pop" role="dialog" aria-label="选择高亮颜色">
+            <div className="cw-reader-color-dots" role="group" aria-label="高亮颜色">
+              {ANNOTATION_COLORS.map((color) => (
+                <button
+                  key={color.id}
+                  type="button"
+                  className={`cw-reader-color-dot ${annotationColor === color.value ? 'active' : ''}`}
+                  style={{ background: color.value }}
+                  title={`用${color.label}高亮选中文字`}
+                  aria-label={`用${color.label}高亮选中文字`}
+                  aria-pressed={annotationColor === color.value}
+                  data-color={color.id}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickHighlightColor(color.value)}
+                />
+              ))}
               <AnnotationColorWheel
                 color={currentColor}
                 placement="left"
-                onPick={(hex) => {
-                  setAnnotationColor(hex)
-                  setOpen(false)
-                }}
+                onPick={pickHighlightColor}
               />
             </div>
           </div>
         )}
       </div>
-      <span className="cw-reader-pill-sep" aria-hidden="true" />
       <button
         type="button"
         data-annotation-action="highlight"

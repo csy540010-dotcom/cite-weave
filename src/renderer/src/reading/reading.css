@@ -7459,7 +7459,8 @@
 }
 
 .cw-reader-pill > button,
-.cw-reader-pill .cw-reader-color-trigger {
+.cw-reader-pill .cw-reader-color-trigger,
+.cw-reader-pill .cw-reader-color-picker > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7480,18 +7481,21 @@
 }
 
 .cw-reader-pill > button:hover:not(:disabled),
-.cw-reader-pill .cw-reader-color-trigger:hover {
+.cw-reader-pill .cw-reader-color-trigger:hover,
+.cw-reader-pill .cw-reader-color-picker > button:hover:not(:disabled) {
   background: #e9e9f2;
   color: #2c2c36;
 }
 
-.cw-reader-pill > button:disabled {
+.cw-reader-pill > button:disabled,
+.cw-reader-pill .cw-reader-color-picker > button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
 .cw-reader-pill > button.active,
-.cw-reader-pill .cw-reader-color-trigger.active {
+.cw-reader-pill .cw-reader-color-trigger.active,
+.cw-reader-pill .cw-reader-color-picker.active > button {
   background: #ffffff;
   color: #5b3fa8;
   font-weight: 600;

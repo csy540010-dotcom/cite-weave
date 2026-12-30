@@ -1228,28 +1228,46 @@ export default function LibraryDetail({
           <span className={abstractOpen ? 'detail-caret open' : 'detail-caret'}>▸</span>
           <span>{clipSummaryLabel}</span>
         </button>
-        {isClip && !editingAbstract && <button type="button" className="detail-add-abstract"
-          disabled={clipSummaryBusy} onClick={() => setEditingAbstract(true)}>编辑摘要</button>}
-        {isClip && abstractText && !editingAbstract && (
-          <button type="button" className="detail-add-abstract" disabled={clipSummaryBusy}
-            onClick={() => { if (window.confirm('用新摘要替换当前摘要？内页详细解读会保留。')) void generateClipSummary() }}>
-            {clipSummaryBusy ? '生成中…' : '重新生成摘要'}
-          </button>
+        {isClip && !editingAbstract && (
+          <span className="detail-icon-actions">
+            <button
+              type="button"
+              className="detail-icon-btn"
+              disabled={clipSummaryBusy}
+              title="编辑摘要"
+              aria-label="编辑摘要"
+              onClick={() => setEditingAbstract(true)}
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
+                  fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M18.4 2.6a1.4 1.4 0 0 1 2 2L11 14l-2.8.8.8-2.8 9.4-9.4z"
+                  fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {abstractText && (
+              <button
+                type="button"
+                className="detail-icon-btn"
+                disabled={clipSummaryBusy}
+                title="重新生成摘要"
+                aria-label="重新生成摘要"
+                onClick={() => { if (window.confirm('用新摘要替换当前摘要？内页详细解读会保留。')) void generateClipSummary() }}
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                  <path d="M20 12a8 8 0 1 1-2.3-5.7"
+                    fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  <path d="M20 4v4.5h-4.5"
+                    fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
+          </span>
         )}
       </div>
       {abstractOpen && (
         <div
           className={`detail-abstract${isClip ? ' clip-summary-wrap' : ''}${clipSummaryCollapsed ? ' is-collapsed' : ''}`}
-          title={isClip && onOpenClipEditor ? '双击进入阅读页 / 编辑' : undefined}
-          onDoubleClick={
-            isClip && onOpenClipEditor
-              ? (event) => {
-                  const target = event.target as HTMLElement | null
-                  if (target?.closest('button, a, input, textarea')) return
-                  onOpenClipEditor()
-                }
-              : undefined
-          }
         >
           {editingAbstract ? (
             <>
@@ -1327,7 +1345,6 @@ export default function LibraryDetail({
           ) : (
             <button type="button" className="detail-add-abstract" onClick={() => setEditingAbstract(true)}>添加摘要</button>
           )}
-          {isClip && onOpenClipEditor && <div className="clip-summary-open-hint">双击进入文章详细解读</div>}
           {clipSummaryError && <div className="detail-clip-summary-error">{clipSummaryError}</div>}
         </div>
       )}

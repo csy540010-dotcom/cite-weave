@@ -385,6 +385,32 @@
   font-size: 11px;
   cursor: pointer;
 }
+.detail-icon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.detail-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #e7e5ee;
+  border-radius: 6px;
+  background: #fbfaff;
+  color: #7a6a98;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.detail-icon-btn:hover:not(:disabled) {
+  background: #f0ecfa;
+  border-color: #d3c9ec;
+  color: #5b4390;
+}
+.detail-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ---------- 详情里的期刊指标：改成「信息」栏一样的 label: value 行式排版 ----------
  * 数据与取数逻辑仍在 journalMetricsPanel.tsx，这里只覆盖展示层：
@@ -2134,6 +2160,36 @@
   font-weight: 600;
   letter-spacing: 0.04em;
 }
+.cw-clip-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.cw-clip-summary-head .cw-clip-section-label { margin-bottom: 0; }
+.clip-regen-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #e7e5ee;
+  border-radius: 6px;
+  background: #fbfaff;
+  color: #7a6a98;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.clip-regen-btn:hover:not(:disabled) {
+  background: #f0ecfa;
+  border-color: #d3c9ec;
+  color: #5b4390;
+}
+.clip-regen-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.clip-regen-btn.is-busy svg { animation: cw-clip-spin 0.9s linear infinite; }
+@keyframes cw-clip-spin { to { transform: rotate(360deg); } }
 .cw-clip-empty {
   color: #a3a1ac;
   font-size: 13.5px;
