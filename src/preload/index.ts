@@ -995,6 +995,9 @@ const api = {
   quickNoteOpen: (context?: QuickNoteContext): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('quick-note:open', context),
   quickNoteContext: (): Promise<QuickNoteContext> => ipcRenderer.invoke('quick-note:context'),
+  quickNoteMinimize: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('quick-note:minimize'),
+  quickNoteToggleMaximize: (): Promise<{ ok: boolean; maximized: boolean }> =>
+    ipcRenderer.invoke('quick-note:toggle-maximize'),
   quickNoteClose: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('quick-note:close'),
   quickNoteContextChanged: (callback: (context: QuickNoteContext) => void): (() => void) => {
     const listener = (_event: unknown, context: QuickNoteContext): void => callback(context)

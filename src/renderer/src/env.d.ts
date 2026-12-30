@@ -742,6 +742,8 @@ declare global {
       // 随记（全局快捷键浮窗 + 主界面 / 阅读器侧栏共用）
       quickNoteOpen: (context?: QuickNoteContext) => Promise<{ ok: boolean }>
       quickNoteContext: () => Promise<QuickNoteContext>
+      quickNoteMinimize: () => Promise<{ ok: boolean }>
+      quickNoteToggleMaximize: () => Promise<{ ok: boolean; maximized: boolean }>
       quickNoteClose: () => Promise<{ ok: boolean }>
       quickNoteContextChanged: (callback: (context: QuickNoteContext) => void) => () => void
       quickNoteHotkeyStatus: () => Promise<{

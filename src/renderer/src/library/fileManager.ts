@@ -23,7 +23,7 @@ export type FileManagerRow = {
 }
 
 /** 管理作用域：文献库、文章库与写作各用各的分类 / 视图配置，互不影响。 */
-export type LibraryScope = 'library' | 'articles' | 'writing'
+export type LibraryScope = 'library' | 'articles' | 'writing' | 'quicknotes'
 
 const STORAGE_KEYS: Record<LibraryScope, { collections: string; tree: string; viewMode: string; favorites: string }> = {
   library: {
@@ -43,6 +43,12 @@ const STORAGE_KEYS: Record<LibraryScope, { collections: string; tree: string; vi
     tree: 'citeweave-writing-collection-tree',
     viewMode: 'citeweave-writing-view-mode',
     favorites: 'citeweave-writing-favorites'
+  },
+  quicknotes: {
+    collections: 'citeweave-quicknotes-collections',
+    tree: 'citeweave-quicknotes-collection-tree',
+    viewMode: 'citeweave-quicknotes-view-mode',
+    favorites: 'citeweave-quicknotes-favorites'
   }
 }
 

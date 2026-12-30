@@ -4,16 +4,81 @@
  * - 独立置顶小窗加载渲染入口的 #quick-note 页面，与主界面共享 localStorage 中的随记数据；
  * - 阅读器侧栏「随记」新建时通过 IPC 打开并携带当前文献 / 文章上下文。
  */
-import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, screen } from 'electron'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { QuickNoteContext } from '../shared/quickNoteTypes'
 
 export const DEFAULT_QUICK_NOTE_HOTKEY = 'CommandOrControl+Alt+N'
 
+/** 浮窗默认尺寸与最小尺寸（可自由拖拽缩放，大小与位置会记住）。 */
+const DEFAULT_BOUNDS = { width: 520, height: 470 }
+const MIN_BOUNDS = { width: 400, height: 340 }
+
+type WindowBounds = { x: number; y: number; width: number; height: number }
+
 let quickNoteWindow: BrowserWindow | null = null
 let currentContext: QuickNoteContext | null = null
 let hotkeyAccelerator = DEFAULT_QUICK_NOTE_HOTKEY
 let hotkeyRegistered = false
+let boundsTimer: NodeJS.Timeout | null = null
+
+function boundsFilePath(): string {
+  return join(app.getPath('userData'), 'quick-note-window.json')
+}
+
+function loadSavedBounds(): WindowBounds | null {
+  try {
+    const file = boundsFilePath()
+    if (!existsSync(file)) return null
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<WindowBounds>
+    const width = Math.max(MIN_BOUNDS.width, Math.round(Number(raw.width) || DEFAULT_BOUNDS.width))
+    const height = Math.max(MIN_BOUNDS.height, Math.round(Number(raw.height) || DEFAULT_BOUNDS.height))
+    const x = Math.round(Number(raw.x))
+    const y = Math.round(Number(raw.y))
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return { x: 0, y: 0, width, height }
+    }
+    return { x, y, width, height }
+  } catch {
+    return null
+  }
+}
+
+/** 校验保存的位置仍在某个显示器内（外接屏拔掉后回到主屏，避免窗口跑到屏幕外）。 */
+function ensureVisibleBounds(bounds: WindowBounds): { bounds: WindowBounds; centered: boolean } {
+  try {
+    const displays = screen.getAllDisplays()
+    const visible = displays.some((display) => {
+      const area = display.workArea
+      const overlapX = Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x)
+      const overlapY = Math.min(bounds.y + bounds.height, area.y + area.height) - Math.max(bounds.y, area.y)
+      return overlapX >= 120 && overlapY >= 80
+    })
+    if (visible) return { bounds, centered: false }
+  } catch {
+    /* ignore */
+  }
+  return { bounds: { x: 0, y: 0, width: bounds.width, height: bounds.height }, centered: true }
+}
+
+function persistBounds(win: BrowserWindow): void {
+  try {
+    if (win.isDestroyed() || win.isMinimized()) return
+    // 最大化时记录还原后的普通窗口尺寸，避免下次打开直接撑满屏幕。
+    writeFileSync(boundsFilePath(), JSON.stringify(win.getNormalBounds()))
+  } catch {
+    /* 写入失败时下次使用默认位置 */
+  }
+}
+
+function scheduleBoundsPersist(win: BrowserWindow): void {
+  if (boundsTimer) clearTimeout(boundsTimer)
+  boundsTimer = setTimeout(() => {
+    boundsTimer = null
+    persistBounds(win)
+  }, 300)
+}
 
 function sanitizeContext(value: unknown): QuickNoteContext {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<QuickNoteContext>
@@ -40,17 +105,26 @@ export async function openQuickNoteWindow(context?: QuickNoteContext): Promise<v
     quickNoteWindow.focus()
     return
   }
+  const saved = loadSavedBounds()
+  const placed = saved ? ensureVisibleBounds(saved) : null
   const win = new BrowserWindow({
-    width: 460,
-    height: 380,
-    minWidth: 380,
-    minHeight: 300,
-    center: true,
+    width: placed?.bounds.width ?? DEFAULT_BOUNDS.width,
+    height: placed?.bounds.height ?? DEFAULT_BOUNDS.height,
+    ...(placed ? { x: placed.bounds.x, y: placed.bounds.y } : {}),
+    minWidth: MIN_BOUNDS.width,
+    minHeight: MIN_BOUNDS.height,
+    ...(placed && !placed.centered ? {} : { center: true }),
+    frame: false,
+    thickFrame: true,
+    roundedCorners: true,
+    hasShadow: true,
     alwaysOnTop: true,
     backgroundColor: '#f7f6fb',
     title: 'CiteWeave · 随记',
     autoHideMenuBar: true,
     resizable: true,
+    maximizable: true,
+    fullscreenable: false,
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -58,6 +132,17 @@ export async function openQuickNoteWindow(context?: QuickNoteContext): Promise<v
     }
   })
   quickNoteWindow = win
+  // 页面标题默认是「Electron」，保持窗口标题为「CiteWeave · 随记」。
+  win.on('page-title-updated', (event) => event.preventDefault())
+  win.on('resize', () => scheduleBoundsPersist(win))
+  win.on('move', () => scheduleBoundsPersist(win))
+  win.on('close', () => {
+    if (boundsTimer) {
+      clearTimeout(boundsTimer)
+      boundsTimer = null
+    }
+    persistBounds(win)
+  })
   win.on('closed', () => {
     if (quickNoteWindow === win) quickNoteWindow = null
   })
@@ -127,6 +212,16 @@ export function registerQuickNoteHandlers(): void {
     return { ok: true }
   })
   ipcMain.handle('quick-note:context', () => currentContext ?? { kind: 'standalone' })
+  ipcMain.handle('quick-note:minimize', () => {
+    if (quickNoteWindow && !quickNoteWindow.isDestroyed()) quickNoteWindow.minimize()
+    return { ok: true }
+  })
+  ipcMain.handle('quick-note:toggle-maximize', () => {
+    if (!quickNoteWindow || quickNoteWindow.isDestroyed()) return { ok: true, maximized: false }
+    if (quickNoteWindow.isMaximized()) quickNoteWindow.unmaximize()
+    else quickNoteWindow.maximize()
+    return { ok: true, maximized: quickNoteWindow.isMaximized() }
+  })
   ipcMain.handle('quick-note:close', () => {
     if (quickNoteWindow && !quickNoteWindow.isDestroyed()) quickNoteWindow.close()
     return { ok: true }

@@ -239,7 +239,7 @@ export default function FileManagerSidebar({
             <button
               type="button"
               className="fm-root-main"
-              title="我的文库（全部条目）"
+              title={`${rootLabel}（全部条目）`}
               onClick={() => onSelectView({ kind: 'all' })}
             >
               <span className="fm-root-icon"><FmIcon name="books" /></span>

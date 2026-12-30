@@ -11,8 +11,10 @@ import {
   loadQuickNotes,
   quickNoteTargetLabel,
   subscribeQuickNotes,
+  todoStats,
   updateQuickNote,
-  type QuickNote
+  type QuickNote,
+  type QuickTodoItem
 } from './quickNotes'
 import './quickNotes.css'
 
@@ -88,6 +90,17 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
     return false
   }
 
+  const toggleTodo = (note: QuickNote, itemId: string): void => {
+    const items: QuickTodoItem[] = note.todoItems.map((item) => {
+      if (item.id !== itemId) return item
+      if (item.done) {
+        return { id: item.id, text: item.text, done: false, createdAt: item.createdAt }
+      }
+      return { ...item, done: true, doneAt: Date.now() }
+    })
+    updateQuickNote(note.id, { todoItems: items })
+  }
+
   return (
     <div className="cw-reader-panel cw-quicknote-panel" data-quicknote-panel>
       <div className="cw-reader-panel-head">
@@ -139,14 +152,17 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
         ) : (
           visible.map((note) => {
             const mine = isDocNote(note)
+            const stats = note.kind === 'todo' ? todoStats(note) : null
             return (
               <article
                 key={note.id}
                 className={`cw-quicknote-item ${mine ? 'is-mine' : ''} ${note.pinned ? 'is-pinned' : ''}`}
                 data-quicknote-id={note.id}
+                data-quicknote-kind={note.kind}
               >
                 <div className="cw-quicknote-item-head">
                   <strong className="cw-quicknote-item-title" title={note.title}>
+                    {note.kind === 'todo' && <em className="cw-quicknote-item-kind" title="待办清单">☑ </em>}
                     {note.title}
                   </strong>
                   <div className="cw-quicknote-item-actions">
@@ -168,11 +184,43 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
                     </button>
                   </div>
                 </div>
-                {note.content && note.content !== note.title && (
-                  <p className="cw-quicknote-item-content">{note.content}</p>
+                {note.kind === 'todo' ? (
+                  <div className="cw-quicknote-item-todos">
+                    {note.todoItems.slice(0, 6).map((item) => (
+                      <div
+                        key={item.id}
+                        className={`cw-quicknote-item-todo ${item.done ? 'is-done' : ''}`}
+                        data-quicknote-panel-todo={item.id}
+                      >
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={item.done}
+                          aria-label={item.done ? '标记为未完成' : '标记为已完成'}
+                          onClick={() => toggleTodo(note, item.id)}
+                        >
+                          {item.done ? '✓' : ''}
+                        </button>
+                        <span>{item.text}</span>
+                      </div>
+                    ))}
+                    {note.todoItems.length > 6 && (
+                      <span className="cw-quicknote-item-more">还有 {note.todoItems.length - 6} 项…</span>
+                    )}
+                  </div>
+                ) : (
+                  note.content &&
+                  note.content !== note.title && (
+                    <p className="cw-quicknote-item-content">{note.content}</p>
+                  )
                 )}
                 <div className="cw-quicknote-item-meta">
                   <span>{formatTime(note.updatedAt)}</span>
+                  {stats && stats.total > 0 && (
+                    <span className="cw-quicknote-item-progress">
+                      {stats.done}/{stats.total} 已完成
+                    </span>
+                  )}
                   <span className="cw-quicknote-item-target">{quickNoteTargetLabel(note.target)}</span>
                 </div>
               </article>

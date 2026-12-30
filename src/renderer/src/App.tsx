@@ -87,6 +87,7 @@ import {
 } from './agent/agentBridge'
 import { OWN_NOTES_CHANGED_EVENT } from './notes/ownNotes'
 import { useWritingWorkspace } from './writing/useWritingWorkspace'
+import { useQuickNotesWorkspace } from './notes/useQuickNotesWorkspace'
 import { OFFICIAL_PLUGIN_IDS, type InstalledPlugin } from '../../shared/pluginTypes'
 import type { PaperReferenceItem } from '../../shared/referencesTypes'
 import type { AiLiteratureCandidate } from '../../shared/aiTypes'
@@ -1315,6 +1316,8 @@ function App() {
   const articleFavorites = useMemo(() => readFavoritesMap(ARTICLE_FAVORITES_KEY), [favoritesTick])
   // 写作工作区：论文列表 / 分类 / 收藏 / 回收站 / 全屏编辑器状态。
   const writing = useWritingWorkspace()
+  // 随记工作区：与文献库一致的文件管理（我的随记 / 分类 / 标签 / 收藏 / 回收站）。
+  const quickNotes = useQuickNotesWorkspace()
 
   // 右侧边栏（Zotero 风格）：竖排按钮条在最右侧外侧，信息 / 浏览器 / 菜单 / 插件 / 下载。
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true)
@@ -4677,6 +4680,24 @@ function App() {
             onDropRecords={(ids, name) => writing.assignCollection(ids, name)}
             onExit={() => setFileManagerMode(false)}
           />
+        ) : fileManagerMode && activeItem === 'quicknotes' ? (
+          <FileManagerSidebar
+            collapsed={isCollapsed}
+            records={quickNotes.notes}
+            view={quickNotes.view}
+            collections={orderCollections(quickNotes.collections, quickNotes.collectionTree)}
+            collectionTree={quickNotes.collectionTree}
+            favorites={quickNotes.favorites}
+            rootLabel="我的随记"
+            showRecent={false}
+            onSelectView={(next) => quickNotes.setView(next)}
+            onCreateCollection={quickNotes.createCollection}
+            onRenameCollection={quickNotes.renameCollection}
+            onDeleteCollection={quickNotes.deleteCollection}
+            onReorderCollection={quickNotes.reorderCollection}
+            onDropRecords={(ids, name) => quickNotes.assignCollection(ids, name)}
+            onExit={() => setFileManagerMode(false)}
+          />
         ) : (
           <>
             <div className="brand">
@@ -4716,7 +4737,12 @@ function App() {
                       onClick={() => {
                         setSettingsOpen(false)
                         setActiveItem(item.id)
-                        if (item.id === 'library' || item.id === 'articles' || item.id === 'writing') {
+                        if (
+                          item.id === 'library' ||
+                          item.id === 'articles' ||
+                          item.id === 'writing' ||
+                          item.id === 'quicknotes'
+                        ) {
                           setFileManagerMode(true)
                           setIsCollapsed(false)
                         } else setFileManagerMode(false)
@@ -5148,7 +5174,13 @@ function App() {
                     }}
                   />
                 )}
-                {activeItem === 'quicknotes' && <QuickNotesPage />}
+                {activeItem === 'quicknotes' && (
+                  <QuickNotesPage
+                    workspace={quickNotes}
+                    leftSidebarCollapsed={isCollapsed}
+                    onToggleLeftSidebar={() => setIsCollapsed((value) => !value)}
+                  />
+                )}
                 {activeItem === 'community' && (
                   <CommunityPage
                     onOpenAbleSci={() => window.api.openAbleSci()}

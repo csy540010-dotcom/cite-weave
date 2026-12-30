@@ -10,6 +10,7 @@ import type { WritingWorkspaceApi } from './useWritingWorkspace'
 import {
   formatReference,
   paperWordCount,
+  type WritingOutlineNode,
   type WritingPaper
 } from './writingStore'
 import { exportWritingPaper } from './paperExport'
@@ -40,6 +41,24 @@ function formatTime(value: number): string {
   if (Number.isNaN(date.getTime())) return '—'
   const pad = (n: number): string => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function countOutlineNodes(nodes: WritingOutlineNode[] | undefined): number {
+  let total = 0
+  for (const node of nodes || []) {
+    total += 1
+    total += countOutlineNodes(node.children)
+  }
+  return total
+}
+
+/** 模板结构摘要：模板区域 → 章节标题路径，用于新建论文时预览模板内容。 */
+function templateSectionPath(template: WritingTemplate): string {
+  const titles = (template.sections || []).map((section) => section.title.trim()).filter(Boolean)
+  if (titles.length === 0) return ''
+  return titles.length > 6
+    ? `${titles.slice(0, 6).join(' → ')} → …（共 ${titles.length} 节）`
+    : titles.join(' → ')
 }
 
 function viewTitle(view: LibraryViewApiView): string {
@@ -327,6 +346,11 @@ export default function WritingWorkspace({
                     <span className="cw-writer-row-title" title={paper.title}>
                       {paper.title || '未命名论文'}
                     </span>
+                    {paper.templateName && (
+                      <span className="cw-writer-row-tpl" title={`模板：${paper.templateName}`}>
+                        {paper.templateName}
+                      </span>
+                    )}
                   </span>
                   <span className="cw-writer-col-authors">{paper.authors || '—'}</span>
                   <span className="cw-writer-col-words">{words.toLocaleString('zh-CN')}</span>
@@ -445,6 +469,39 @@ export default function WritingWorkspace({
             </div>
           )}
 
+          {(selectedPaper.templateName ||
+            (selectedPaper.templateSections?.length ?? 0) > 0 ||
+            (selectedPaper.outline?.length ?? 0) > 0) && (
+            <section className="cw-writer-detail-section">
+              <h3>写作结构</h3>
+              <div className="cw-writer-detail-struct">
+                {selectedPaper.templateName && (
+                  <span className="cw-writer-chip template" title="使用的模板">
+                    模板 · {selectedPaper.templateName}
+                  </span>
+                )}
+                <span className="cw-writer-chip">
+                  模板区域 {selectedPaper.templateSections?.length ?? 0}
+                </span>
+                <span className="cw-writer-chip">
+                  大纲节点 {countOutlineNodes(selectedPaper.outline)}
+                </span>
+              </div>
+              {(selectedPaper.templateSections?.length ?? 0) > 0 && (
+                <ol className="cw-writer-detail-sections">
+                  {(selectedPaper.templateSections ?? []).slice(0, 8).map((section) => (
+                    <li key={section.id}>{section.title || '未命名章节'}</li>
+                  ))}
+                </ol>
+              )}
+              {(selectedPaper.templateSections?.length ?? 0) > 8 && (
+                <p className="cw-writer-detail-muted">
+                  还有 {(selectedPaper.templateSections?.length ?? 0) - 8} 个区域…
+                </p>
+              )}
+            </section>
+          )}
+
           <section className="cw-writer-detail-section">
             <h3>作者</h3>
             <p>{selectedPaper.authors || '未填写'}</p>
@@ -554,6 +611,11 @@ export default function WritingWorkspace({
                     <div className="cw-writer-template-info">
                       <strong>{template.name}</strong>
                       <p>{template.description}</p>
+                      {templateSectionPath(template) && (
+                        <span className="cw-writer-template-struct" title={templateSectionPath(template)}>
+                          {templateSectionPath(template)}
+                        </span>
+                      )}
                     </div>
                     <div className="cw-writer-template-actions">
                       <button
@@ -608,6 +670,11 @@ export default function WritingWorkspace({
                       <div className="cw-writer-template-info">
                         <strong>{template.name}</strong>
                         {template.description && <p>{template.description}</p>}
+                        {templateSectionPath(template) && (
+                          <span className="cw-writer-template-struct" title={templateSectionPath(template)}>
+                            {templateSectionPath(template)}
+                          </span>
+                        )}
                       </div>
                       <div className="cw-writer-template-actions">
                         <button

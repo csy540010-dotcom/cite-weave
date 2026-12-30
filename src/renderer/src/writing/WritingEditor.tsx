@@ -38,7 +38,12 @@ import {
   serializeTemplateFile,
   templateFromPaper
 } from './writingTemplates'
-import { buildBodyFromTemplate, resolveSectionOutlineNode, sectionContentText } from './writingTemplateLayout'
+import {
+  buildBodyFromTemplate,
+  normalizeHeading,
+  resolveSectionOutlineNode,
+  splitContentByHeadings
+} from './writingTemplateLayout'
 import { exportWritingPaper } from './paperExport'
 import { outlineFromContent, type ParsedPaperSource } from './paperSource'
 import {
@@ -365,16 +370,39 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
     [title, authors, affiliation, abstract, keywordsInput, content, references, citationConfig]
   )
 
-  /** 模板区域 ↔ 大纲 ↔ 正文 的映射视图：每个区域对应哪个大纲节点、正文是否已有内容。 */
+  /** 模板区域 ↔ 大纲 ↔ 正文 的映射视图：对应大纲节点、子标题、正文摘要与是否已有内容。 */
   const sectionViews = useMemo(() => {
     const used = new Set<string>()
+    const { chunks } = splitContentByHeadings(content)
     return templateSections.map((section, index) => {
       const node = resolveSectionOutlineNode(section, index, outline, used)
       if (node) used.add(node.id)
-      const hasBody = Boolean(sectionContentText(section, outline, content, index, new Set()))
-      return { section, index, node, hasBody }
+      const keys = [section.title, node?.text || ''].map(normalizeHeading).filter(Boolean)
+      let bodyHtml = ''
+      for (const key of keys) {
+        const html = chunks.get(key)
+        if (html && html.replace(/<[^>]+>/g, '').trim()) {
+          bodyHtml = html
+          break
+        }
+      }
+      const bodyText = htmlToPlainText(bodyHtml).replace(/\s+/g, ' ').trim()
+      return {
+        section,
+        index,
+        node,
+        children: node?.children ?? [],
+        hasBody: Boolean(bodyText),
+        bodyText,
+        wordCount: bodyText.replace(/\s/g, '').length
+      }
     })
   }, [templateSections, outline, content])
+
+  const sectionDoneCount = useMemo(
+    () => sectionViews.filter((view) => view.hasBody).length,
+    [sectionViews]
+  )
 
   const jumpToTemplateSection = (section: WritingTemplateSection, node?: WritingOutlineNode): void => {
     const root = document.querySelector('.cw-writer-body .cw-rt-surface')
@@ -1218,6 +1246,23 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                   {outlineFollow ? '已开启' : '已关闭'}
                 </button>
               </div>
+              {sectionViews.length > 0 && (
+                <div className="cw-writer-tpl-summary" data-template-progress>
+                  <div className="cw-writer-tpl-summary-row">
+                    <span>正文进度</span>
+                    <strong>
+                      {sectionDoneCount}/{sectionViews.length} 节
+                    </strong>
+                  </div>
+                  <div className="cw-writer-tpl-summary-bar" aria-hidden="true">
+                    <i
+                      style={{
+                        width: `${sectionViews.length ? Math.round((sectionDoneCount / sectionViews.length) * 100) : 0}%`
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
               <div className="cw-writer-tpl-list" data-template-sections>
                 {sectionViews.length === 0 ? (
                   <p className="cw-writer-side-empty">
@@ -1225,7 +1270,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                   </p>
                 ) : (
                   sectionViews.map((view, viewIndex) => {
-                    const { section, node, hasBody } = view
+                    const { section, node, hasBody, children, bodyText, wordCount } = view
                     return (
                       <div
                         key={section.id}
@@ -1299,6 +1344,19 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                         {!templateEditMode && section.hint && (
                           <p className="cw-writer-tpl-hint">{section.hint}</p>
                         )}
+                        {!templateEditMode && children.length > 0 && (
+                          <ul className="cw-writer-tpl-children" data-template-children>
+                            {children.slice(0, 5).map((child) => (
+                              <li key={child.id}>
+                                <span>{child.text || '（未命名）'}</span>
+                                {(child.children?.length || 0) > 0 && <em>+{child.children.length}</em>}
+                              </li>
+                            ))}
+                            {children.length > 5 && (
+                              <li className="is-more">…还有 {children.length - 5} 个子节点</li>
+                            )}
+                          </ul>
+                        )}
                         <div className="cw-writer-tpl-card-meta">
                           {node ? (
                             <span className="cw-writer-tpl-outline" title="对应的大纲节点">
@@ -1314,6 +1372,21 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                             {hasBody ? '正文已有内容' : '正文待填写'}
                           </span>
                         </div>
+                        {!templateEditMode && bodyText && (
+                          <button
+                            type="button"
+                            className="cw-writer-tpl-snippet"
+                            title="点击在正文中定位该章节"
+                            data-template-snippet
+                            onClick={() => jumpToTemplateSection(section, node)}
+                          >
+                            <span className="cw-writer-tpl-snippet-meta">正文 {wordCount} 字</span>
+                            <span className="cw-writer-tpl-snippet-text">
+                              {bodyText.slice(0, 72)}
+                              {bodyText.length > 72 ? '…' : ''}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     )
                   })

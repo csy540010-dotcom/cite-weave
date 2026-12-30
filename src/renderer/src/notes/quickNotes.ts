@@ -10,11 +10,28 @@ import type {
   QuickNoteTargetKind
 } from '../../../shared/quickNoteTypes'
 
+export type QuickNoteKind = 'text' | 'todo'
+
+export type QuickTodoItem = {
+  id: string
+  text: string
+  done: boolean
+  createdAt: number
+  doneAt?: number
+}
+
 export type QuickNote = {
   id: string
+  /** 笔记类型：普通文本 / 待办清单（旧数据默认文本）。 */
+  kind: QuickNoteKind
   title: string
+  /** 文本笔记正文（待办笔记为空）。 */
   content: string
+  /** 待办清单项（仅 kind='todo'）。 */
+  todoItems: QuickTodoItem[]
   tags: string[]
+  /** 所属分类（文件夹，对应左侧文件管理栏；旧数据为空）。 */
+  collections: string[]
   target: QuickNoteTarget
   pinned?: boolean
   createdAt: number
@@ -44,6 +61,19 @@ function sanitizeTags(value: unknown): string[] {
     if (!tag || out.includes(tag)) continue
     out.push(tag)
     if (out.length >= 20) break
+  }
+  return out
+}
+
+function sanitizeCollections(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const out: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const name = item.trim().slice(0, 60)
+    if (!name || out.includes(name)) continue
+    out.push(name)
+    if (out.length >= 30) break
   }
   return out
 }
@@ -97,19 +127,66 @@ function deriveTitle(content: string): string {
   return (first || '未命名随记').slice(0, 60)
 }
 
+function deriveTodoTitle(items: QuickTodoItem[]): string {
+  const first = items.find((item) => item.text.trim())?.text.trim()
+  return (first || '未命名待办').slice(0, 60)
+}
+
+export function makeTodoItem(text: string): QuickTodoItem {
+  return {
+    id: `ti-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    text: String(text || '').trim().slice(0, 500),
+    done: false,
+    createdAt: Date.now()
+  }
+}
+
+function sanitizeTodoItems(value: unknown): QuickTodoItem[] {
+  if (!Array.isArray(value)) return []
+  const out: QuickTodoItem[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Partial<QuickTodoItem>
+    const text = asString(item.text, 500).trim()
+    if (!text) continue
+    const createdAt = Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now()
+    out.push({
+      id: asString(item.id, 100) || `ti-${Date.now().toString(36)}-${out.length}`,
+      text,
+      done: item.done === true,
+      createdAt,
+      ...(item.done === true && Number.isFinite(Number(item.doneAt)) ? { doneAt: Number(item.doneAt) } : {})
+    })
+    if (out.length >= 500) break
+  }
+  return out
+}
+
+/** 待办统计（用于列表进度、待办管理视图）。 */
+export function todoStats(note: Pick<QuickNote, 'todoItems'>): { total: number; done: number; pending: number } {
+  const total = note.todoItems?.length || 0
+  const done = (note.todoItems || []).filter((item) => item.done).length
+  return { total, done, pending: total - done }
+}
+
 function sanitizeNote(value: unknown): QuickNote | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Partial<QuickNote>
-  const content = asString(raw.content, 200_000)
+  const kind: QuickNoteKind = raw.kind === 'todo' ? 'todo' : 'text'
+  const todoItems = kind === 'todo' ? sanitizeTodoItems(raw.todoItems) : []
+  const content = kind === 'todo' ? '' : asString(raw.content, 200_000)
   const title = asString(raw.title, 200).trim()
-  if (!title && !content.trim()) return null
+  if (!title && !content.trim() && todoItems.length === 0) return null
   const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now()
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt
   return {
     id: asString(raw.id, 100) || makeId(),
-    title: title || deriveTitle(content),
+    kind,
+    title: title || (kind === 'todo' ? deriveTodoTitle(todoItems) : deriveTitle(content)),
     content,
+    todoItems,
     tags: sanitizeTags(raw.tags),
+    collections: sanitizeCollections(raw.collections),
     target: normalizeQuickNoteTarget(raw.target),
     ...(raw.pinned ? { pinned: true } : {}),
     createdAt,
@@ -150,19 +227,27 @@ export function loadQuickNotes(): QuickNote[] {
 }
 
 export function createQuickNote(input: {
+  kind?: QuickNoteKind
   title?: string
   content?: string
+  todoItems?: QuickTodoItem[]
   tags?: string[] | string
+  collections?: string[]
   target?: QuickNoteTarget | QuickNoteContext
 }): QuickNote {
   const now = Date.now()
-  const content = String(input.content || '').slice(0, 200_000)
+  const kind: QuickNoteKind = input.kind === 'todo' ? 'todo' : 'text'
+  const todoItems = kind === 'todo' ? sanitizeTodoItems(input.todoItems) : []
+  const content = kind === 'todo' ? '' : String(input.content || '').slice(0, 200_000)
   const title = String(input.title || '').trim().slice(0, 200)
   const note: QuickNote = {
     id: makeId(),
-    title: title || deriveTitle(content),
+    kind,
+    title: title || (kind === 'todo' ? deriveTodoTitle(todoItems) : deriveTitle(content)),
     content,
+    todoItems,
     tags: sanitizeTags(input.tags),
+    collections: sanitizeCollections(input.collections),
     target: normalizeQuickNoteTarget(input.target),
     createdAt: now,
     updatedAt: now
@@ -175,9 +260,12 @@ export function createQuickNote(input: {
 export function updateQuickNote(
   id: string,
   patch: Partial<{
+    kind: QuickNoteKind
     title: string
     content: string
+    todoItems: QuickTodoItem[]
     tags: string[] | string
+    collections: string[]
     target: QuickNoteTarget
     pinned: boolean
     trashedAt: number | null
@@ -187,16 +275,27 @@ export function updateQuickNote(
   const index = notes.findIndex((note) => note.id === id)
   if (index < 0) return null
   const current = notes[index]
+  const nextKind: QuickNoteKind = patch.kind ?? current.kind
   const next: QuickNote = {
     ...current,
+    kind: nextKind,
     ...(patch.title !== undefined ? { title: String(patch.title).trim().slice(0, 200) } : {}),
     ...(patch.content !== undefined ? { content: String(patch.content).slice(0, 200_000) } : {}),
+    ...(patch.todoItems !== undefined ? { todoItems: sanitizeTodoItems(patch.todoItems) } : {}),
     ...(patch.tags !== undefined ? { tags: sanitizeTags(patch.tags) } : {}),
+    ...(patch.collections !== undefined ? { collections: sanitizeCollections(patch.collections) } : {}),
     ...(patch.target !== undefined ? { target: normalizeQuickNoteTarget(patch.target) } : {}),
     ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
     updatedAt: Date.now()
   }
-  if (!next.title.trim()) next.title = deriveTitle(next.content)
+  if (nextKind === 'text') {
+    next.todoItems = []
+  } else {
+    next.content = ''
+  }
+  if (!next.title.trim()) {
+    next.title = nextKind === 'todo' ? deriveTodoTitle(next.todoItems) : deriveTitle(next.content)
+  }
   if (patch.trashedAt !== undefined) {
     if (patch.trashedAt) next.trashedAt = patch.trashedAt
     else delete next.trashedAt
@@ -207,6 +306,28 @@ export function updateQuickNote(
   writeStore(updated)
   notify()
   return next
+}
+
+/** 更新单条待办项（勾选 / 改文字 / 删除）。 */
+export function patchQuickTodoItem(
+  noteId: string,
+  itemId: string,
+  patch: Partial<Pick<QuickTodoItem, 'text' | 'done'>>
+): QuickNote | null {
+  const note = loadQuickNotes().find((item) => item.id === noteId)
+  if (!note) return null
+  const items = note.todoItems.map((item) => {
+    if (item.id !== itemId) return item
+    const next: QuickTodoItem = { ...item }
+    if (patch.text !== undefined) next.text = String(patch.text).slice(0, 500)
+    if (patch.done !== undefined) {
+      next.done = patch.done
+      if (patch.done) next.doneAt = Date.now()
+      else delete next.doneAt
+    }
+    return next
+  })
+  return updateQuickNote(noteId, { todoItems: items })
 }
 
 export function deleteQuickNote(id: string): void {
