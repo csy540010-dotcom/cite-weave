@@ -19,10 +19,10 @@
 
 前往 [GitHub Releases](https://github.com/csy540010-dotcom/cite-weave/releases/latest) 下载：
 
-- `cite-weave-1.0.0-setup.exe`（约 371 MB；安装后约占 1.3 GB 磁盘空间）
+- `cite-weave-1.0.0-setup.exe`（约 346 MB；安装后约占 1.2 GB 磁盘空间）
 - 系统要求：Windows 10 / 11 x64
 - 向导式安装，可自行选择安装路径（默认安装到当前用户目录，无需管理员权限）
-- SHA-256（v1.0.0）：`9d1ed53b2fbac92c5fdc6ed7796096ef1e6465970f9d6592a53fa3e020a9f99c`
+- SHA-256（v1.0.0）：`8f478f146a632317aa11a111d2cf8427420c4a52547dc39e6959535ee7aff5ea`
 - 当前安装包**未做代码签名**，首次运行 Windows SmartScreen 会提示「未知发布者」，
   点「更多信息 → 仍要运行」即可；请只从本仓库 Release 下载并核对上面的 SHA-256。
 - 全文翻译所需版式/字体模型不随包分发，首次使用时会按需下载；AI 功能需在「设置 → AI」中配置自己的模型接口。

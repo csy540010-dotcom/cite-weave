@@ -1,5 +1,12 @@
 appId: com.citeweave.app
 productName: cite-weave
+# 只保留界面实际使用的语言包（Electron 默认带 50 多个 locale，约 50 MB）
+electronLanguages:
+  - zh-CN
+  - en-US
+# 安装包使用最高压缩等级（LZMA），生成耗时略长但体积更小
+compression: maximum
+afterPack: ./scripts/afterPack.cjs
 directories:
   buildResources: build
 files:
@@ -21,6 +28,27 @@ files:
   # 内置 pdf2zh 运行时（Python + 依赖约 640MB）走 extraResources，不进 asar；
   # 字体/版面模型/ cmap 不随包分发，首次翻译时由 BabelDOC 按需下载到用户数据目录
   - '!resources/pdf2zh-runtime/**'
+  # 以下依赖仅在渲染进程使用，已由 Vite 打包进 out/renderer，运行期不需要再带一份
+  - '!node_modules/katex/**'
+  - '!node_modules/codemirror/**'
+  - '!node_modules/@codemirror/**'
+  - '!node_modules/@lezer/**'
+  # pdfjs-dist 主进程只用到 legacy/build/pdf.mjs（及其 worker）与 cmaps / standard_fonts；
+  # 渲染端已打包自己的 worker。剔除现代构建、web、types、wasm、sourcemap 等约 31 MB
+  - '!node_modules/pdfjs-dist/build/**'
+  - '!node_modules/pdfjs-dist/web/**'
+  - '!node_modules/pdfjs-dist/types/**'
+  - '!node_modules/pdfjs-dist/wasm/**'
+  - '!node_modules/pdfjs-dist/image_decoders/**'
+  - '!node_modules/pdfjs-dist/iccs/**'
+  - '!node_modules/pdfjs-dist/legacy/web/**'
+  - '!node_modules/pdfjs-dist/legacy/image_decoders/**'
+  - '!node_modules/pdfjs-dist/legacy/build/*.map'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.min.mjs'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.renderer*'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.sandbox*'
+  - '!node_modules/pdfjs-dist/legacy/build/pdf.d.mts'
 extraResources:
   - from: resources/pdf2zh-runtime
     to: pdf2zh-runtime
