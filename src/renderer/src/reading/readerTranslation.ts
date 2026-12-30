@@ -380,7 +380,7 @@ function escapeRegExpLiteral(value: string): string {
 
 /**
  * 把原文里的术语替换成翻译引擎不会翻译的占位符（CWTK0X），
- * 译文返回后再按规范译名回填——这样不依赖引擎自身的术语表能力，Google / MyMemory / AI 都能落实术语。
+ * 译文返回后再按规范译名回填——这样不依赖引擎自身的术语表能力，Google / Bing / MyMemory / AI 都能落实术语。
  * 中译英时反向使用：用规范译名（中文）匹配原文，回填为收藏的原文术语。
  */
 export function prepareTerminologyText(

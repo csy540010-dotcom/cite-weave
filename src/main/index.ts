@@ -353,7 +353,7 @@ function registerReferenceHandlers(): void {
   )
 }
 
-// 标题翻译：支持多个翻译引擎（Google / MyMemory / DeepL / 百度 / 有道 / AI），
+// 标题翻译：支持多个翻译引擎（Google / Bing / MyMemory / DeepL / 百度 / 有道 / AI），
 // 由主进程发起以避免渲染层 CORS；失败时返回明确错误，渲染层保留原始标题并提示「翻译暂不可用」，绝不伪造译文。
 type TranslateTitlePayload = {
   text: string

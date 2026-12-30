@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""pdf2zh-next CLITranslator 适配器：优先 Google（公开免登录端点 + 公开流传的 tk 参数，非官方接口），失败回退 MyMemory。"""
+"""pdf2zh-next CLITranslator 适配器：优先 Google（公开免登录端点 + 公开流传的 tk 参数，非官方接口），失败回退 Bing，再回退 MyMemory。"""
 import hashlib
+import http.cookiejar
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -168,6 +170,95 @@ def google_translate(text: str, source: str, target: str) -> str:
     raise last_error or ValueError('google translation failed')
 
 
+BING_UA = (
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+)
+BING_SESSION_TTL = 300
+_BING = {'opener': None, 'session': None, 'expires': 0.0}
+
+
+def bing_session(force: bool = False) -> dict:
+    """获取 Bing 翻译网页的 ig / IID / key / token（附带会话 Cookie），缓存 5 分钟。"""
+    now = time.time()
+    if not force and _BING['session'] and _BING['expires'] > now:
+        return _BING['session']
+    if _BING['opener'] is None:
+        jar = http.cookiejar.CookieJar()
+        _BING['opener'] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    opener = _BING['opener']
+    req = urllib.request.Request(
+        'https://www.bing.com/translator',
+        headers={
+            'User-Agent': BING_UA,
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept': 'text/html,application/xhtml+xml',
+        },
+    )
+    with opener.open(req, timeout=10) as response:
+        html = response.read().decode('utf-8', 'replace')
+        final_url = response.geturl()
+    ig_match = re.search(r'"ig":"(.*?)"', html)
+    iid_matches = re.findall(r'data-iid="(.*?)"', html)
+    helper = re.search(r'params_AbusePreventionHelper\s*=\s*\[(.*?),"(.*?)",', html)
+    if not ig_match or not iid_matches or not helper:
+        raise ValueError('bing translator page params missing')
+    parsed = urllib.parse.urlparse(final_url)
+    session = {
+        'origin': f'{parsed.scheme}://{parsed.netloc}',
+        'ig': ig_match.group(1),
+        'iid': iid_matches[-1],
+        'key': helper.group(1),
+        'token': helper.group(2),
+        'referer': final_url,
+    }
+    _BING['session'] = session
+    _BING['expires'] = now + BING_SESSION_TTL
+    return session
+
+
+def bing_translate(text: str, source: str, target: str) -> str:
+    to = 'zh-Hans' if target.startswith('zh') else target
+    from_lang = 'auto-detect' if source in ('', 'auto') else source
+    last_error = None
+    for attempt in range(2):
+        try:
+            session = bing_session(force=attempt > 0)
+            data = urllib.parse.urlencode({
+                'fromLang': from_lang,
+                'to': to,
+                'text': text[:1000],
+                'token': session['token'],
+                'key': session['key'],
+            }).encode('utf-8')
+            url = (
+                f"{session['origin']}/ttranslatev3?isVertical=1"
+                f"&IG={urllib.parse.quote(session['ig'])}&IID={urllib.parse.quote(session['iid'])}"
+            )
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers={
+                    'User-Agent': BING_UA,
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Referer': session['referer'],
+                    'Origin': session['origin'],
+                    'Accept': '*/*',
+                    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+                },
+            )
+            with _BING['opener'].open(req, timeout=10) as response:
+                result = json.loads(response.read().decode('utf-8'))
+            translated = result[0]['translations'][0]['text'].strip()
+            if not translated:
+                raise ValueError('empty bing translation')
+            return translated
+        except Exception as error:  # noqa: BLE001
+            last_error = error
+            _BING['expires'] = 0.0
+    raise last_error or ValueError('bing translation failed')
+
+
 def mymemory_translate(text: str, langpair: str) -> str:
     url = (
         'https://api.mymemory.translated.net/get?q='
@@ -217,10 +308,17 @@ def translate(text: str, source: str, target: str) -> str:
                     try:
                         translated = google_translate(piece, source, target)
                     except Exception:  # noqa: BLE001
-                        if target.startswith('zh'):
-                            translated = mymemory_translate(piece, 'en|zh-CN')
-                        else:
-                            translated = mymemory_translate(piece, 'zh-CN|en')
+                        translated = ''
+                if not translated:
+                    try:
+                        translated = bing_translate(piece, source, target)
+                    except Exception:  # noqa: BLE001
+                        translated = ''
+                if not translated:
+                    if target.startswith('zh'):
+                        translated = mymemory_translate(piece, 'en|zh-CN')
+                    else:
+                        translated = mymemory_translate(piece, 'zh-CN|en')
                 CACHE[cache_key] = translated
                 save_cache(CACHE)
                 results.append(translated)

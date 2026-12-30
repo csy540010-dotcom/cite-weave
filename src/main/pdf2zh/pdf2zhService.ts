@@ -190,7 +190,7 @@ function serviceArgs(payload: Pdf2zhTranslatePayload, langIn: string, langOut: s
       '--disable-rich-text-translate'
     ],
     env,
-    engine: 'pdf2zh-next · Google（失败回退 MyMemory）'
+    engine: 'pdf2zh-next · 免费引擎（Google / Bing / MyMemory）'
   }
 }
 

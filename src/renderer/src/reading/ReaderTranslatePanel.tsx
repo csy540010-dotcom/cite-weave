@@ -337,7 +337,7 @@ export default function ReaderTranslatePanel({
         <select
           value={fullEngine}
           aria-label="全文翻译引擎"
-          title="免费引擎使用 Google / MyMemory，不消耗 AI 额度（全文暂不套用术语表）；AI 翻译质量更好但消耗额度。切换后点击「重新翻译」生效。"
+          title="免费引擎使用 Google / Bing / MyMemory，不消耗 AI 额度（全文暂不套用术语表）；AI 翻译质量更好但消耗额度。切换后点击「重新翻译」生效。"
           onChange={(event) => {
             const next: FullTranslateEngine = event.target.value === 'ai' ? 'ai' : 'free'
             setFullEngine(next)

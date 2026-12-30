@@ -3,6 +3,7 @@
  *
  * 现有实现只接了 MyMemory（免费、无需 Key）；本模块扩展为多引擎：
  *   - google：Google Translate 免登录端点（无需 Key），含 googleapis / google.com / google.cn 多端点
+ *   - bing：Bing 翻译免登录网页接口（无需 Key），国内可直连
  *   - mymemory：MyMemory（无需 Key）
  *   - deepl：DeepL API（需要 apiKey）
  *   - baidu：百度翻译开放平台（需要 apiKey 作为 appid + secret）
@@ -19,7 +20,7 @@
 import * as electronModule from 'electron'
 import { runCliCompletion } from '../ai/cliRuntime'
 
-export type TranslationEngineId = 'google' | 'mymemory' | 'deepl' | 'baidu' | 'youdao' | 'ai'
+export type TranslationEngineId = 'google' | 'bing' | 'mymemory' | 'deepl' | 'baidu' | 'youdao' | 'ai'
 
 export type TranslationConfig = {
   /** 引擎优先顺序（id 列表），未列出的引擎不会被尝试。 */
@@ -52,7 +53,7 @@ export type TranslationOutcome = {
 /** 服务不可用时 translateText 返回的 source 标记，UI 可据此显示「原文 + 暂不可用」提示。 */
 export const TRANSLATION_UNAVAILABLE_SOURCE = '原文（翻译服务暂不可用）'
 
-const DEFAULT_ORDER: TranslationEngineId[] = ['google', 'mymemory']
+const DEFAULT_ORDER: TranslationEngineId[] = ['google', 'bing', 'mymemory']
 
 export const DEFAULT_TRANSLATION_ORDER: TranslationEngineId[] = DEFAULT_ORDER
 
@@ -235,6 +236,142 @@ async function translateGoogle(text: string, langpair: string): Promise<Translat
     }
   }
   throw new Error(errors.join('；'))
+}
+
+// ---------- Bing（免登录网页接口） ----------
+/**
+ * Bing 翻译网页版（bing.com/translator）的免 Key 接口：
+ * - 先 GET 页面拿到 ig / IID / AbusePrevention 的 key 与 token（同时获得会话 Cookie）；
+ * - 再 POST /ttranslatev3 获取译文，单次上限约 1000 字符；
+ * - 走 Node 原生 fetch 直连（Bing 国内可直连，不经过系统代理，避免部分代理出口 IP 被风控返回 403）；
+ * - 页面参数缓存 5 分钟，请求失败时立即刷新参数重试一次。
+ */
+const BING_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const BING_SESSION_TTL_MS = 5 * 60 * 1000
+
+type BingSession = {
+  origin: string
+  ig: string
+  iid: string
+  key: string
+  token: string
+  cookie: string
+  referer: string
+  expiresAt: number
+}
+
+let bingSession: BingSession | null = null
+let bingSessionTask: Promise<BingSession> | null = null
+
+async function fetchBingSession(): Promise<BingSession> {
+  const response = await fetch('https://www.bing.com/translator', {
+    headers: {
+      'User-Agent': BING_USER_AGENT,
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      Accept: 'text/html,application/xhtml+xml'
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(8000)
+  })
+  if (!response.ok) throw new Error(`Bing 翻译页面不可用（HTTP ${response.status}）`)
+  const html = await response.text()
+  const ig = html.match(/"ig":"(.*?)"/)?.[1] ?? ''
+  const iidMatches = [...html.matchAll(/data-iid="(.*?)"/g)]
+  const iid = iidMatches[iidMatches.length - 1]?.[1] ?? ''
+  const helper = html.match(/params_AbusePreventionHelper\s*=\s*\[(.*?),"(.*?)",/)
+  if (!ig || !iid || !helper) throw new Error('Bing 翻译页面参数解析失败')
+  const cookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
+  const cookie = cookies
+    .map((item) => item.split(';')[0])
+    .filter(Boolean)
+    .join('; ')
+  return {
+    origin: new URL(response.url).origin,
+    ig,
+    iid,
+    key: helper[1],
+    token: helper[2],
+    cookie,
+    referer: response.url,
+    expiresAt: Date.now() + BING_SESSION_TTL_MS
+  }
+}
+
+async function getBingSession(force = false): Promise<BingSession> {
+  if (!force && bingSession && bingSession.expiresAt > Date.now()) return bingSession
+  if (!force && bingSessionTask) return bingSessionTask
+  const task = fetchBingSession()
+    .then((session) => {
+      bingSession = session
+      return session
+    })
+    .finally(() => {
+      if (bingSessionTask === task) bingSessionTask = null
+    })
+  bingSessionTask = task
+  return task
+}
+
+function bingTargetLang(target: string): string {
+  const lower = target.toLowerCase()
+  if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-hans') return 'zh-Hans'
+  if (lower === 'zh-tw' || lower === 'zh-hk' || lower === 'zh-hant') return 'zh-Hant'
+  return target
+}
+
+async function translateBingPiece(text: string, langpair: string): Promise<string> {
+  const { source, target } = parseLangpair(langpair)
+  const fromLang = source === 'auto' ? 'auto-detect' : source
+  const to = bingTargetLang(target)
+  const errors: string[] = []
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const session = await getBingSession(attempt > 0)
+      const body = new URLSearchParams({
+        fromLang,
+        to,
+        text: text.slice(0, 1000),
+        token: session.token,
+        key: session.key
+      })
+      const response = await fetch(
+        `${session.origin}/ttranslatev3?isVertical=1&IG=${encodeURIComponent(session.ig)}&IID=${encodeURIComponent(session.iid)}`,
+        {
+          method: 'POST',
+          headers: {
+            'User-Agent': BING_USER_AGENT,
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Cookie: session.cookie,
+            Referer: session.referer,
+            Origin: session.origin,
+            Accept: '*/*',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
+          },
+          body: body.toString(),
+          signal: AbortSignal.timeout(8000)
+        }
+      )
+      if (response.status === 429) throw new Error('翻译服务请求过于频繁（HTTP 429），请稍后重试')
+      if (!response.ok) throw new Error(`Bing 翻译不可用（HTTP ${response.status}）`)
+      const data = (await response.json()) as Array<{ translations?: Array<{ text?: string }> }>
+      const translated = data?.[0]?.translations?.[0]?.text?.trim() ?? ''
+      if (!translated) throw new Error('翻译服务未返回有效译文')
+      return translated
+    } catch (error) {
+      errors.push((error as Error).message)
+      // 会话失效 / 风控时刷新页面参数再试一次
+      bingSession = null
+    }
+  }
+  throw new Error(errors.join('；') || 'Bing 翻译失败')
+}
+
+async function translateBing(text: string, langpair: string): Promise<TranslationOutcome> {
+  const pieces = text.length > 1000 ? splitTextForTranslation(text, 900) : [text]
+  const parts: string[] = []
+  for (const piece of pieces) parts.push(await translateBingPiece(piece, langpair))
+  return { translatedText: joinTranslatedParts(parts, langpair), source: 'Bing', engine: 'bing' }
 }
 
 // ---------- MyMemory ----------
@@ -490,6 +627,7 @@ type EngineRunner = (text: string, langpair: string, config: TranslationConfig) 
 
 const ENGINE_RUNNERS: Record<TranslationEngineId, EngineRunner> = {
   google: translateGoogle,
+  bing: translateBing,
   mymemory: translateMyMemory,
   deepl: translateDeepL,
   baidu: translateBaidu,
@@ -499,6 +637,7 @@ const ENGINE_RUNNERS: Record<TranslationEngineId, EngineRunner> = {
 
 export const TRANSLATION_ENGINE_LABELS: Record<TranslationEngineId, string> = {
   google: 'Google 翻译',
+  bing: 'Bing 翻译',
   mymemory: 'MyMemory',
   deepl: 'DeepL',
   baidu: '百度翻译',

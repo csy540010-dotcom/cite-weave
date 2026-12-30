@@ -1194,7 +1194,7 @@ function TranslationContent() {
           <option value="ai">AI 翻译（消耗 AI 额度）</option>
         </select>
         <span className="settings-engine-note">
-          整篇 PDF 翻译默认使用免费引擎（Google / MyMemory），不占用 AI 额度；选择 AI 才会调用上方 AI 配置。免费引擎暂不套用术语表，划词翻译仍按术语模式生效
+          整篇 PDF 翻译默认使用免费引擎（Google / Bing / MyMemory），不占用 AI 额度；选择 AI 才会调用上方 AI 配置。免费引擎暂不套用术语表，划词翻译仍按术语模式生效
         </span>
       </div>
       <div className="settings-translation-engines">
@@ -1364,6 +1364,18 @@ function LicenseContent() {
         <li>
           <span>React / Electron</span>
           <span>MIT</span>
+        </li>
+        <li>
+          <span>pdf2zh-next / BabelDOC（内置 PDF 全文翻译引擎）</span>
+          <span>AGPL-3.0</span>
+        </li>
+        <li>
+          <span>PyMuPDF（PDF 解析与渲染）</span>
+          <span>AGPL-3.0 或 Artifex 商业许可（本项目按 AGPL 使用）</span>
+        </li>
+        <li>
+          <span>Python 运行时（内置 PDF2ZH 环境）</span>
+          <span>PSF-2.0</span>
         </li>
         <li>
           <span>Jasminum 中文文献源适配逻辑</span>
