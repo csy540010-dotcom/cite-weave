@@ -2939,9 +2939,9 @@
 .cw-reader-annotation-popup-translation {
   margin-top: 7px;
   padding: 7px 9px;
-  border: 1px solid #e6e0f8;
+  border: 1px solid #e4e4e7;
   border-radius: 6px;
-  background: #fbfaff;
+  background: #fafafa;
 }
 
 .cw-reader-annotation-popup-translation-head {
@@ -2949,7 +2949,7 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
-  color: #5b45a8;
+  color: #52525b;
   font-size: 11px;
   font-weight: 600;
 }
@@ -3258,13 +3258,13 @@
   -webkit-box-orient: vertical;
 }
 
-/* 批注卡片里的译文：已翻译过的引文直接显示译文 */
+/* 批注卡片里的译文：已翻译过的引文直接显示译文，用普通正文色避免与评论色混杂 */
 .cw-reader-anno-translation {
   display: -webkit-box;
   overflow: hidden;
   padding-left: 6px;
-  border-left: 2px solid #c4b5fd;
-  color: #5b45a8;
+  border-left: 2px solid #e4e4e7;
+  color: #27272a;
   font-size: 11.5px;
   line-height: 1.5;
   word-break: break-word;
