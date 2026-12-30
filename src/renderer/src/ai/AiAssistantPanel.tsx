@@ -3924,12 +3924,21 @@ export default function AiAssistantPanel({
                 </button>
                 {tuningMenuOpen && (
                   <div className="cw-ai-tune-menu" role="menu" aria-label="额度调节">
-                    <div className="cw-ai-tune-head">
+                    <div className="cw-ai-tune-head" title={tuningSummaryText(tuning)}>
                       <strong>额度调节</strong>
-                      <span>省额度优先</span>
                     </div>
                     <div className="cw-ai-tune-section">
-                      <div className="cw-ai-tune-title">文献上下文</div>
+                      <div
+                        className="cw-ai-tune-title"
+                        title={
+                          `每条提问都会把当前文献正文（最多约 ${AI_CONTEXT_BUDGETS[tuning.context] / 10000} 万字）重新附带给 AI，选「省额度」可少传正文，回答仍会按问题优先保留相关页。` +
+                          (runtime === 'codex'
+                            ? ''
+                            : '\n服务档位与推理强度只对 Codex CLI 运行时生效；当前运行时仅应用上下文档位。')
+                        }
+                      >
+                        文献上下文
+                      </div>
                       <div className="cw-ai-tune-options" role="group" aria-label="文献上下文档位">
                         {TUNING_CONTEXT_OPTIONS.map((option) => (
                           <button
@@ -3938,22 +3947,29 @@ export default function AiAssistantPanel({
                             role="menuitemradio"
                             aria-checked={tuning.context === option.id}
                             className={`cw-ai-tune-option ${tuning.context === option.id ? 'active' : ''}`}
-                            title={`随提示词附带的正文最多 ${option.note}`}
+                            title={`${option.label}：随提示词附带的正文最多 ${option.note}`}
                             onClick={() => updateTuning({ context: option.id })}
                           >
                             <span className="cw-ai-tune-option-label">{option.label}</span>
-                            <small className="cw-ai-tune-option-note">{option.note}</small>
                           </button>
                         ))}
                       </div>
-                      <p className="cw-ai-tune-hint">
-                        每条提问都会把当前文献正文（最多约 {AI_CONTEXT_BUDGETS[tuning.context] / 10000} 万字）重新附带给 AI，选「省额度」可少传正文，回答仍会按问题优先保留相关页。
-                      </p>
                     </div>
-                    {runtime === 'codex' ? (
+                    {runtime === 'codex' && (
                       <>
                         <div className="cw-ai-tune-section">
-                          <div className="cw-ai-tune-title">服务档位（Codex）</div>
+                          <div
+                            className="cw-ai-tune-title"
+                            title={
+                              tuning.serviceTier === 'standard'
+                                ? '已关闭 Codex 的 Fast 加速档（priority），按标准档计费，额度更省。'
+                                : tuning.serviceTier === 'fast'
+                                  ? 'Fast（priority）约 2 倍速度，但 Codex 会按更高倍率计入额度消耗。'
+                                  : '沿用本机 ~/.codex/config.toml 的 service_tier；若那里开了 Fast，额度会消耗更快。'
+                            }
+                          >
+                            服务档位（Codex）
+                          </div>
                           <div className="cw-ai-tune-options" role="group" aria-label="服务档位">
                             {TUNING_TIER_OPTIONS.map((option) => (
                               <button
@@ -3966,20 +3982,17 @@ export default function AiAssistantPanel({
                                 onClick={() => updateTuning({ serviceTier: option.id })}
                               >
                                 <span className="cw-ai-tune-option-label">{option.label}</span>
-                                <small className="cw-ai-tune-option-note">{option.note}</small>
                               </button>
                             ))}
                           </div>
-                          <p className="cw-ai-tune-hint">
-                            {tuning.serviceTier === 'standard'
-                              ? '已关闭 Codex 的 Fast 加速档（priority），按标准档计费，额度更省。'
-                              : tuning.serviceTier === 'fast'
-                                ? 'Fast（priority）约 2 倍速度，但 Codex 会按更高倍率计入额度消耗。'
-                                : '沿用本机 ~/.codex/config.toml 的 service_tier；若那里开了 Fast，额度会消耗更快。'}
-                          </p>
                         </div>
                         <div className="cw-ai-tune-section">
-                          <div className="cw-ai-tune-title">推理强度（Codex）</div>
+                          <div
+                            className="cw-ai-tune-title"
+                            title="推理强度越高，模型思考用的推理 token 越多，额度消耗也越大；「跟随 Codex」按 config.toml 的设置。"
+                          >
+                            推理强度（Codex）
+                          </div>
                           <div className="cw-ai-tune-options" role="group" aria-label="推理强度">
                             {TUNING_EFFORT_OPTIONS.map((option) => (
                               <button
@@ -3992,16 +4005,11 @@ export default function AiAssistantPanel({
                                 onClick={() => updateTuning({ effort: option.id })}
                               >
                                 <span className="cw-ai-tune-option-label">{option.label}</span>
-                                <small className="cw-ai-tune-option-note">{option.note}</small>
                               </button>
                             ))}
                           </div>
                         </div>
                       </>
-                    ) : (
-                      <p className="cw-ai-tune-hint cw-ai-tune-foot">
-                        服务档位与推理强度只对 Codex CLI 运行时生效；当前运行时仅应用上下文档位。
-                      </p>
                     )}
                   </div>
                 )}
