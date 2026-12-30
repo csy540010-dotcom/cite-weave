@@ -25,6 +25,11 @@ import { UiIcon } from '../components/UiIcon'
 import { createPdfLoadingTask, pdfjsLib, reportPdfError, type PdfDocument } from './pdfjs'
 import { ReadingSession, type ReadingDelta } from './readingSession'
 import { findAnnotationAtPoint } from './readerAnnotationHit'
+import {
+  TEXT_ANNOTATION_FONT_SIZES,
+  textFontScaleToSize,
+  textFontSizeToScale
+} from './textAnnotationFont'
 import type { ReadingSegment, ReadingStats } from './readingStats'
 import { extractPdfOutline } from './pdfOutline'
 import {
@@ -580,15 +585,14 @@ function isTypingElement(target: EventTarget | null): boolean {
 
 /**
  * 文本批注随 PDF 缩放（像粘在页面上）：
- * - boxWidth / boxHeight 以「200% 缩放时的屏幕像素」为存储基准（兼容旧数据，无需迁移），
- *   显示尺寸 = 存储值 × 当前缩放 / 2；字号 = 基础字号 × 当前缩放 × 字号倍率；
- * - 拖动文本框控点缩放时按比例同步调整 fontScale，框变小文字也一起变小。
+ * - boxWidth 以「200% 缩放时的屏幕像素」为存储基准（兼容旧数据，无需迁移），
+ *   显示宽度 = 存储值 × 当前缩放 / 2；字号 = 基础字号 × 当前缩放 × 字号倍率；
+ * - 类 WPS 文本框：框宽固定、文字在框内自动换行、框高随内容自动向下生长；
+ * - 拖动控点只改框宽（换行重排），不再联动字号；整框字号由框上的字号选择器调整。
  */
 const TEXT_ANNOTATION_REF_SCALE = 2
 const TEXT_ANNOTATION_BASE_FONT = 8.5
-const TEXT_ANNOTATION_DEFAULT_MAX_WIDTH = 280
-const TEXT_ANNOTATION_DEFAULT_MIN_WIDTH = 180
-const TEXT_ANNOTATION_DEFAULT_MAX_HEIGHT = 200
+const TEXT_ANNOTATION_DEFAULT_WIDTH = 280
 
 function textAnnotationScaled(basePx: number, scale: number): number {
   return (basePx * scale) / TEXT_ANNOTATION_REF_SCALE
@@ -616,6 +620,7 @@ function TextAnnotationEditor({
   onEnd,
   onDelete,
   onOpenColor,
+  onOpenFont,
   onResize,
   onRotate
 }: {
@@ -625,6 +630,7 @@ function TextAnnotationEditor({
   onEnd: (id: string) => void
   onDelete: (id: string) => void
   onOpenColor: (id: string, anchor: FloatingAnchor) => void
+  onOpenFont: (id: string, anchor: FloatingAnchor) => void
   onResize: (
     event: ReactPointerEvent<HTMLSpanElement>,
     annotation: ReaderAnnotation,
@@ -635,18 +641,18 @@ function TextAnnotationEditor({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fontSize = textAnnotationFontSize(annotation, scale)
   const boxW = textAnnotationDisplaySize(annotation.boxWidth, scale)
-  const boxH = textAnnotationDisplaySize(annotation.boxHeight, scale)
+  const width = boxW ?? textAnnotationScaled(TEXT_ANNOTATION_DEFAULT_WIDTH, scale)
 
+  // 类 WPS 文本框：宽度固定，高度随内容行数自动向下生长
   useLayoutEffect(() => {
     const element = inputRef.current
     if (!element) return
     element.style.height = 'auto'
-    const minHeight = boxH !== undefined ? Math.max(10, boxH - 4) : Math.max(10, textAnnotationScaled(26, scale))
-    const maxHeight = boxH !== undefined ? Math.max(minHeight, boxH) : Math.max(minHeight, 600 * (scale / TEXT_ANNOTATION_REF_SCALE))
-    const nextHeight = Math.min(maxHeight, Math.max(minHeight, element.scrollHeight))
+    const minHeight = Math.max(10, textAnnotationScaled(26, scale))
+    const nextHeight = Math.max(minHeight, element.scrollHeight)
     element.style.height = `${nextHeight}px`
-    element.style.overflowY = element.scrollHeight > nextHeight + 1 ? 'auto' : 'hidden'
-  }, [annotation.text, boxW, boxH, scale])
+    element.style.overflowY = 'hidden'
+  }, [annotation.text, width, fontSize, scale])
 
   useEffect(() => {
     const element = inputRef.current
@@ -667,15 +673,10 @@ function TextAnnotationEditor({
       style={{
         fontSize: `${fontSize}px`,
         lineHeight: 1.42,
-        ...(boxW !== undefined
-          ? { width: `${boxW}px`, minWidth: 0, maxWidth: 'none' }
-          : {
-              minWidth: `${textAnnotationScaled(TEXT_ANNOTATION_DEFAULT_MIN_WIDTH, scale)}px`,
-              maxWidth: `${textAnnotationScaled(TEXT_ANNOTATION_DEFAULT_MAX_WIDTH, scale)}px`
-            }),
-        ...(boxH !== undefined
-          ? { minHeight: `${boxH}px`, height: `${boxH}px` }
-          : { minHeight: `${textAnnotationScaled(26, scale)}px` })
+        width: `${width}px`,
+        minWidth: 0,
+        maxWidth: 'none',
+        minHeight: `${textAnnotationScaled(26, scale)}px`
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
@@ -694,14 +695,11 @@ function TextAnnotationEditor({
           color: annotation.color,
           fontSize: `${fontSize}px`,
           lineHeight: 1.42,
+          width: '100%',
+          minWidth: 0,
+          maxWidth: 'none',
           minHeight: `${textAnnotationScaled(26, scale)}px`,
-          ...(boxW !== undefined
-            ? { minWidth: 0, maxWidth: 'none' }
-            : {
-                minWidth: `${textAnnotationScaled(176, scale)}px`,
-                maxWidth: `${textAnnotationScaled(276, scale)}px`
-              }),
-          ...(boxH !== undefined ? { overflowY: 'auto' } : {})
+          overflowY: 'hidden'
         }}
         onChange={(event) => onInput(annotation.id, event.target.value)}
         onBlur={() => onEnd(annotation.id)}
@@ -713,7 +711,7 @@ function TextAnnotationEditor({
           }
         }}
       />
-      {(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((handle) => (
+      {(['e', 'w'] as const).map((handle) => (
         <span
           key={handle}
           className={`cw-reader-annotation-handle cw-reader-annotation-handle-${handle}`}
@@ -729,6 +727,23 @@ function TextAnnotationEditor({
         onPointerDown={(event) => onRotate(event, annotation)}
       />
       <div className="cw-reader-annotation-frame-controls">
+        <button
+          type="button"
+          className="cw-reader-annotation-font-trigger"
+          data-font-trigger={annotation.id}
+          title="调整整框字号"
+          aria-label="调整整框字号"
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            onOpenFont(annotation.id, event.currentTarget.getBoundingClientRect())
+          }}
+        >
+          <span className="cw-reader-annotation-font-a">A</span>
+          {textFontScaleToSize(annotation.fontScale)}
+        </button>
         <button
           type="button"
           className="cw-reader-annotation-color-trigger"
@@ -2066,6 +2081,7 @@ type ReaderPageProps = {
   onTextAnnotationInput: (id: string, text: string) => void
   onTextAnnotationEditEnd: (id: string) => void
   onOpenAnnotationColor: (id: string, anchor: FloatingAnchor) => void
+  onOpenAnnotationFont: (id: string, anchor: FloatingAnchor) => void
   onAnnotationDelete: (id: string) => void
   onPageContextMenu: (payload: PageContextMenuPayload) => void
   onPlaceText: (page: number, x: number, y: number, anchor: FloatingAnchor) => void
@@ -2111,6 +2127,7 @@ function ReaderPage({
   onTextAnnotationInput,
   onTextAnnotationEditEnd,
   onOpenAnnotationColor,
+  onOpenAnnotationFont,
   onAnnotationDelete,
   onPageContextMenu,
   onPlaceText,
@@ -2545,7 +2562,7 @@ function ReaderPage({
     if (event.button !== 0 && event.pointerType === 'mouse') return
     if (
       (event.target as HTMLElement | null)?.closest(
-        '.cw-reader-annotation-rotate-handle, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-handle'
+        '.cw-reader-annotation-rotate-handle, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-font-trigger, .cw-reader-annotation-handle'
       )
     ) {
       return
@@ -2606,7 +2623,7 @@ function ReaderPage({
     window.addEventListener('pointerup', onUp)
   }
 
-  /** 文本批注缩放：拖动 8 个控点改变文本框宽高（西/北侧拖动同时移动锚点），并按比例同步字号倍率。 */
+  /** 文本批注缩放（类 WPS 文本框）：只拖动左右控点改变框宽（西侧拖动同时移动锚点），文字自动换行重排，字号不变。 */
   const startTextResize = (
     event: ReactPointerEvent<HTMLSpanElement>,
     annotation: ReaderAnnotation,
@@ -2626,41 +2643,26 @@ function ReaderPage({
       (item?.querySelector(
         '.cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-text-card'
       ) as HTMLElement | null)?.getBoundingClientRect() ?? item?.getBoundingClientRect()
-    if (!box || !(box.width > 0) || !(box.height > 0)) return
+    if (!box || !(box.width > 0)) return
     const startAnchor = annotation.anchor ?? { x: 0.08, y: 0.08 }
-    // boxWidth / boxHeight 以 200% 缩放像素存储，转换成当前缩放下的屏幕像素再参与拖动计算
+    // boxWidth 以 200% 缩放像素存储，转换成当前缩放下的屏幕像素再参与拖动计算
     const startW =
       annotation.boxWidth !== undefined
         ? textAnnotationScaled(annotation.boxWidth, scale)
         : Math.round(box.width)
-    const startH =
-      annotation.boxHeight !== undefined
-        ? textAnnotationScaled(annotation.boxHeight, scale)
-        : Math.round(box.height)
-    const startFontScale =
-      annotation.fontScale && annotation.fontScale > 0 ? annotation.fontScale : 1
     const startX = event.clientX
-    const startY = event.clientY
     const MIN_W = Math.max(20, textAnnotationScaled(90, scale))
-    const MIN_H = Math.max(10, textAnnotationScaled(28, scale))
     let latest: {
       anchor: AnnotationAnchor
       boxWidth: number
-      boxHeight: number
-      fontScale: number
     } = {
       anchor: { ...startAnchor },
-      boxWidth: textAnnotationStoredSize(startW, scale),
-      boxHeight: textAnnotationStoredSize(startH, scale),
-      fontScale: startFontScale
+      boxWidth: textAnnotationStoredSize(startW, scale)
     }
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX
-      const dy = ev.clientY - startY
       let w = startW
-      let h = startH
       let ax = startAnchor.x
-      let ay = startAnchor.y
       if (mode.includes('e')) {
         const maxW = Math.max(MIN_W, pageRect.width * (1 - startAnchor.x) - 2)
         w = Math.max(MIN_W, Math.min(maxW, startW + dx))
@@ -2670,34 +2672,12 @@ function ReaderPage({
         w = Math.max(MIN_W, Math.min(maxW, startW - dx))
         ax = startAnchor.x + (startW - w) / pageRect.width
       }
-      if (mode.includes('s')) {
-        const maxH = Math.max(MIN_H, pageRect.height * (1 - startAnchor.y) - 2)
-        h = Math.max(MIN_H, Math.min(maxH, startH + dy))
-      }
-      if (mode.includes('n')) {
-        const maxH = Math.max(MIN_H, startH + startAnchor.y * pageRect.height)
-        h = Math.max(MIN_H, Math.min(maxH, startH - dy))
-        ay = startAnchor.y + (startH - h) / pageRect.height
-      }
-      // 框变大 / 变小（缩小框）时，字号按同一比例跟着缩放
-      let fontScale = startFontScale
-      if (startW > 0 && startH > 0) {
-        const wRatio = w / startW
-        const hRatio = h / startH
-        let ratio = 1
-        if (mode.length === 2) ratio = (wRatio + hRatio) / 2
-        else if (mode === 'e' || mode === 'w') ratio = wRatio
-        else ratio = hRatio
-        fontScale = Math.round(Math.min(4, Math.max(0.3, startFontScale * ratio)) * 100) / 100
-      }
       latest = {
         anchor: {
           x: Math.max(0, Math.min(0.98, ax)),
-          y: Math.max(0, Math.min(0.98, ay))
+          y: startAnchor.y
         },
-        boxWidth: textAnnotationStoredSize(w, scale),
-        boxHeight: textAnnotationStoredSize(h, scale),
-        fontScale
+        boxWidth: textAnnotationStoredSize(w, scale)
       }
       onTextAnnotationTransform(annotation.id, latest, false)
     }
@@ -3103,10 +3083,10 @@ function ReaderPage({
             const body = annotation.text.trim()
             const rotation = annotation.rotation ?? 0
             const editing = editingTextId === annotation.id
-            // 文本框尺寸与字号都跟随 PDF 缩放（像粘在页面上一样随放大 / 缩小一起变）
+            // 文本框宽度与字号都跟随 PDF 缩放（像粘在页面上一样随放大 / 缩小一起变），高度随内容自动生长
             const fontSize = textAnnotationFontSize(annotation, scale)
             const boxW = textAnnotationDisplaySize(annotation.boxWidth, scale)
-            const boxH = textAnnotationDisplaySize(annotation.boxHeight, scale)
+            const width = boxW ?? textAnnotationScaled(TEXT_ANNOTATION_DEFAULT_WIDTH, scale)
             return (
               <div
                 key={annotation.id}
@@ -3130,6 +3110,7 @@ function ReaderPage({
                     onEnd={onTextAnnotationEditEnd}
                     onDelete={onAnnotationDelete}
                     onOpenColor={onOpenAnnotationColor}
+                    onOpenFont={onOpenAnnotationFont}
                     onResize={startTextResize}
                     onRotate={startTextRotate}
                   />
@@ -3144,12 +3125,8 @@ function ReaderPage({
                         color: annotation.color,
                         fontSize: `${fontSize}px`,
                         lineHeight: 1.42,
-                        ...(boxW !== undefined
-                          ? { width: `${boxW}px`, maxWidth: 'none' }
-                          : { maxWidth: `${textAnnotationScaled(TEXT_ANNOTATION_DEFAULT_MAX_WIDTH, scale)}px` }),
-                        ...(boxH !== undefined
-                          ? { height: `${boxH}px`, overflow: 'hidden' }
-                          : {})
+                        width: `${width}px`,
+                        maxWidth: 'none'
                       }}
                       title="单击选中，双击原位编辑文本批注"
                       onPointerDown={(event) => event.stopPropagation()}
@@ -3169,13 +3146,7 @@ function ReaderPage({
                     >
                       <span
                         className={`cw-reader-annotation-text-body ${body ? '' : 'is-empty'}`}
-                        style={
-                          boxH !== undefined
-                            ? { maxHeight: 'none', height: '100%', overflow: 'hidden' }
-                            : {
-                                maxHeight: `${textAnnotationScaled(TEXT_ANNOTATION_DEFAULT_MAX_HEIGHT, scale)}px`
-                              }
-                        }
+                        style={{ maxHeight: 'none', height: 'auto', overflow: 'visible' }}
                       >
                         {body || '输入文本'}
                       </span>
@@ -3193,12 +3164,12 @@ function ReaderPage({
                           onTextAnnotationEdit(annotation.id)
                         }}
                       >
-                        {(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((handle) => (
+                        {(['e', 'w'] as const).map((handle) => (
                           <span
                             key={handle}
                             className={`cw-reader-annotation-handle cw-reader-annotation-handle-${handle}`}
                             data-handle={handle}
-                            title="拖动缩放文本框"
+                            title="拖动调整文本框宽度（文字自动换行）"
                             onPointerDown={(event) => startTextResize(event, annotation, handle)}
                           />
                         ))}
@@ -3210,6 +3181,26 @@ function ReaderPage({
                           onPointerDown={(event) => startTextRotate(event, annotation)}
                         />
                         <div className="cw-reader-annotation-frame-controls">
+                          <button
+                            type="button"
+                            className="cw-reader-annotation-font-trigger"
+                            data-font-trigger={annotation.id}
+                            title="调整整框字号"
+                            aria-label="调整整框字号"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              onOpenAnnotationFont(
+                                annotation.id,
+                                event.currentTarget.getBoundingClientRect()
+                              )
+                            }}
+                          >
+                            <span className="cw-reader-annotation-font-a">A</span>
+                            {textFontScaleToSize(annotation.fontScale)}
+                          </button>
                           <button
                             type="button"
                             className="cw-reader-annotation-color-trigger"
@@ -3907,6 +3898,11 @@ export default function PdfReader({
     left: number
     top: number
   } | null>(null)
+  const [textFontPop, setTextFontPop] = useState<{
+    id: string
+    left: number
+    top: number
+  } | null>(null)
   const [contextMenu, setContextMenu] = useState<ReaderContextMenuState | null>(null)
   const [annotationClipboard, setAnnotationClipboard] =
     useState<AnnotationClipboardPayload | null>(null)
@@ -4368,9 +4364,9 @@ export default function PdfReader({
     window.addEventListener('pointerup', onUp)
   }
 
-  // 颜色弹出层 / 右键菜单：点击外部或滚动时收起。
+  // 颜色弹出层 / 字号菜单 / 右键菜单：点击外部或滚动时收起。
   useEffect(() => {
-    if (!annotationColorPop && !contextMenu) return
+    if (!annotationColorPop && !contextMenu && !textFontPop) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null
       if (!target) return
@@ -4380,13 +4376,19 @@ export default function PdfReader({
       ) {
         setAnnotationColorPop(null)
       }
+      if (
+        textFontPop &&
+        !target.closest('.cw-reader-annotation-font-pop, .cw-reader-annotation-font-trigger')
+      ) {
+        setTextFontPop(null)
+      }
       if (contextMenu && !target.closest('.cw-reader-context-menu')) {
         setContextMenu(null)
       }
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [annotationColorPop, contextMenu])
+  }, [annotationColorPop, contextMenu, textFontPop])
 
   // 点击批注弹层以外的任意空白区域：收起批注弹层并取消选中高亮 / 下划线 / 区域。
   const quickAskInputOpen = quickAsk?.phase === 'input'
@@ -5743,6 +5745,28 @@ export default function PdfReader({
     }
   }
 
+  /** 打开文本框选中框上的字号菜单（整框统一调整字号）。 */
+  const handleOpenAnnotationFont = (id: string, anchor: FloatingAnchor) => {
+    const ps = popupScale
+    const width = 58 * ps
+    const height = 300 * ps
+    const viewportWidth = typeof window === 'undefined' ? 1280 : window.innerWidth
+    const viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight
+    const left = Math.min(viewportWidth - width - 8, Math.max(8, anchor.left - 8))
+    const top =
+      anchor.bottom + 10 + height <= viewportHeight
+        ? anchor.bottom + 10
+        : Math.max(8, anchor.top - height - 10)
+    setContextMenu(null)
+    setAnnotationColorPop(null)
+    setTextFontPop({ id, left: Math.round(left), top: Math.round(top) })
+  }
+
+  const handleApplyTextFont = (id: string, size: number) => {
+    handleTextAnnotationTransform(id, { fontScale: textFontSizeToScale(size) }, true)
+    setTextFontPop(null)
+  }
+
   /** 打开选中框上的颜色选择弹出层。 */
   const handleOpenAnnotationColor = (id: string, anchor: FloatingAnchor) => {
     const ps = popupScale
@@ -5756,6 +5780,7 @@ export default function PdfReader({
         ? anchor.bottom + 10
         : Math.max(8, anchor.top - height - 10)
     setContextMenu(null)
+    setTextFontPop(null)
     setAnnotationColorPop({ id, left: Math.round(left), top: Math.round(top) })
   }
 
@@ -5767,7 +5792,7 @@ export default function PdfReader({
       if (!target) return
       if (
         target.closest(
-          '.cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-color-pop, .cw-reader-annotation-color-trigger'
+          '.cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-color-pop, .cw-reader-annotation-color-trigger, .cw-reader-annotation-font-pop, .cw-reader-annotation-font-trigger'
         )
       ) {
         return
@@ -5788,7 +5813,7 @@ export default function PdfReader({
       if (!target) return
       if (
         target.closest(
-          '.cw-reader-annotation-text-item, .cw-reader-annotation-text-card, .cw-reader-annotation-text-frame, .cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-color-pop, .cw-reader-annotation-handle, .cw-reader-annotation-rotate-handle, .cw-reader-context-menu'
+          '.cw-reader-annotation-text-item, .cw-reader-annotation-text-card, .cw-reader-annotation-text-frame, .cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-color-pop, .cw-reader-annotation-font-trigger, .cw-reader-annotation-font-pop, .cw-reader-annotation-handle, .cw-reader-annotation-rotate-handle, .cw-reader-context-menu'
         )
       ) {
         return
@@ -6757,7 +6782,7 @@ export default function PdfReader({
     if (!target) return
     if (
       target.closest(
-        'input, textarea, select, button, a, [contenteditable="true"], .cw-reader-annotation-text-item, .cw-reader-annotation-text-frame, .cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-frame, .cw-reader-annotation-handle, .cw-reader-annotation-end, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-marker, .cw-reader-hotspot, .cw-reader-pdf-write-layer, .cw-reader-area-tool-layer, .cw-reader-text-tool-layer, .cw-reader-context-menu, .cw-reader-annotation-color-pop, .cw-reader-fullstroke-frame, .cw-reader-fullstroke-delete'
+        'input, textarea, select, button, a, [contenteditable="true"], .cw-reader-annotation-text-item, .cw-reader-annotation-text-frame, .cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-frame, .cw-reader-annotation-handle, .cw-reader-annotation-end, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-font-trigger, .cw-reader-annotation-marker, .cw-reader-hotspot, .cw-reader-pdf-write-layer, .cw-reader-area-tool-layer, .cw-reader-text-tool-layer, .cw-reader-context-menu, .cw-reader-annotation-color-pop, .cw-reader-annotation-font-pop, .cw-reader-fullstroke-frame, .cw-reader-fullstroke-delete'
       )
     ) {
       return
@@ -7040,6 +7065,10 @@ export default function PdfReader({
           setAnnotationColorPop(null)
           return
         }
+        if (textFontPop) {
+          setTextFontPop(null)
+          return
+        }
         if (annotationPopup) {
           closeAnnotationPopup()
           return
@@ -7200,6 +7229,7 @@ export default function PdfReader({
     selectedFullStrokeIds,
     selectionPopupOpen,
     selectionTranslation,
+    textFontPop,
     shotArmed,
     shotBusy,
     shotOverlay,
@@ -7756,6 +7786,7 @@ export default function PdfReader({
                       onTextAnnotationInput={handleTextAnnotationInput}
                       onTextAnnotationEditEnd={handleTextAnnotationEditEnd}
                       onOpenAnnotationColor={handleOpenAnnotationColor}
+                      onOpenAnnotationFont={handleOpenAnnotationFont}
                       onAnnotationDelete={handleDeleteAnnotation}
                       onPageContextMenu={handlePageContextMenu}
                       onPlaceText={handlePlaceText}
@@ -9038,6 +9069,45 @@ export default function PdfReader({
             />
           </div>
         )}
+
+        {textFontPop && (() => {
+          const fontAnnotation = annotations.find((annotation) => annotation.id === textFontPop.id)
+          if (!fontAnnotation) return null
+          const currentSize = textFontScaleToSize(fontAnnotation.fontScale)
+          return (
+            <div
+              className="cw-reader-annotation-font-pop"
+              role="menu"
+              aria-label="选择整框字号"
+              style={{
+                left: textFontPop.left,
+                top: textFontPop.top,
+                ...popupScaleStyle(popupScale)
+              }}
+              onMouseDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {TEXT_ANNOTATION_FONT_SIZES.map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  role="menuitem"
+                  className={`cw-reader-annotation-font-option ${
+                    currentSize === size ? 'active' : ''
+                  }`}
+                  data-font-size={size}
+                  title={`整框字号 ${size}`}
+                  aria-label={`整框字号 ${size}`}
+                  aria-pressed={currentSize === size}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleApplyTextFont(fontAnnotation.id, size)}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>
+          )
+        })()}
 
         {contextMenu && (
           <div

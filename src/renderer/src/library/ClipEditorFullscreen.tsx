@@ -31,6 +31,11 @@ import AnnotationColorWheel from '../reading/AnnotationColorWheel'
 import ReaderFreeWrite from '../reading/ReaderFreeWrite'
 import { ScreenshotOverlay, ScreenshotScissors, type ShotCrop } from '../reading/ScreenshotTools'
 import {
+  TEXT_ANNOTATION_FONT_SIZES,
+  textFontScaleToSize,
+  textFontSizeToScale
+} from '../reading/textAnnotationFont'
+import {
   FREE_WRITE_CHANGE_EVENT,
   FREE_WRITE_COLORS,
   findFreeWriteStrokeAt,
@@ -226,14 +231,13 @@ function fullStrokeInMarquee(stroke: FreeWriteStroke, rect: AnnotationRect): boo
 /**
  * 文本批注（与 PDF 阅读器同款，类 WPS 文本框）：
  * - 纸页内一律按 1:1 像素计算（整页缩放交给外层 CSS zoom），所以传入固定基准 2 与 PDF 阅读器的「200% 缩放参照」对齐；
- * - 单击选中（虚线框 + 颜色 + ×），双击原位编辑；可拖动移动、8 个控点缩放、顶部圆点旋转。
+ * - 单击选中（虚线框 + 颜色 + 字号 + ×），双击原位编辑；可拖动移动、左右控点改框宽（文字换行重排，字号不变）、顶部圆点旋转；
+ * - 框宽固定、文字自动换行、框高随内容自动生长；整框字号由框上的字号选择器调整。
  */
 const CLIP_TEXT_REF_SCALE = 2
 const CLIP_TEXT_BASE_FONT = 8.5
-const CLIP_TEXT_DEFAULT_MAX_WIDTH = 280
-const CLIP_TEXT_DEFAULT_MIN_WIDTH = 180
-const CLIP_TEXT_DEFAULT_MAX_HEIGHT = 200
-const CLIP_TEXT_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
+const CLIP_TEXT_DEFAULT_WIDTH = 280
+const CLIP_TEXT_HANDLES = ['e', 'w'] as const
 
 function clipTextScaled(basePx: number): number {
   return (basePx * CLIP_TEXT_REF_SCALE) / 2
@@ -260,6 +264,7 @@ function ClipTextAnnotationEditor({
   onEnd,
   onDelete,
   onOpenColor,
+  onOpenFont,
   onResize,
   onRotate
 }: {
@@ -268,6 +273,7 @@ function ClipTextAnnotationEditor({
   onEnd: (id: string) => void
   onDelete: (id: string) => void
   onOpenColor: (id: string, anchor: DOMRect) => void
+  onOpenFont: (id: string, anchor: DOMRect) => void
   onResize: (
     event: ReactPointerEvent<HTMLSpanElement>,
     annotation: ReaderAnnotation,
@@ -278,18 +284,18 @@ function ClipTextAnnotationEditor({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fontSize = clipTextFontSize(annotation)
   const boxW = clipTextDisplaySize(annotation.boxWidth)
-  const boxH = clipTextDisplaySize(annotation.boxHeight)
+  const width = boxW ?? clipTextScaled(CLIP_TEXT_DEFAULT_WIDTH)
 
+  // 类 WPS 文本框：宽度固定，高度随内容行数自动向下生长
   useLayoutEffect(() => {
     const element = inputRef.current
     if (!element) return
     element.style.height = 'auto'
-    const minHeight = boxH !== undefined ? Math.max(10, boxH - 4) : Math.max(10, clipTextScaled(26))
-    const maxHeight = boxH !== undefined ? Math.max(minHeight, boxH) : Math.max(minHeight, clipTextScaled(600))
-    const nextHeight = Math.min(maxHeight, Math.max(minHeight, element.scrollHeight))
+    const minHeight = Math.max(10, clipTextScaled(26))
+    const nextHeight = Math.max(minHeight, element.scrollHeight)
     element.style.height = `${nextHeight}px`
-    element.style.overflowY = element.scrollHeight > nextHeight + 1 ? 'auto' : 'hidden'
-  }, [annotation.text, boxW, boxH])
+    element.style.overflowY = 'hidden'
+  }, [annotation.text, width, fontSize])
 
   useEffect(() => {
     const element = inputRef.current
@@ -310,15 +316,10 @@ function ClipTextAnnotationEditor({
       style={{
         fontSize: `${fontSize}px`,
         lineHeight: 1.42,
-        ...(boxW !== undefined
-          ? { width: `${boxW}px`, minWidth: 0, maxWidth: 'none' }
-          : {
-              minWidth: `${clipTextScaled(CLIP_TEXT_DEFAULT_MIN_WIDTH)}px`,
-              maxWidth: `${clipTextScaled(CLIP_TEXT_DEFAULT_MAX_WIDTH)}px`
-            }),
-        ...(boxH !== undefined
-          ? { minHeight: `${boxH}px`, height: `${boxH}px` }
-          : { minHeight: `${clipTextScaled(26)}px` })
+        width: `${width}px`,
+        minWidth: 0,
+        maxWidth: 'none',
+        minHeight: `${clipTextScaled(26)}px`
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
@@ -337,14 +338,11 @@ function ClipTextAnnotationEditor({
           color: annotation.color,
           fontSize: `${fontSize}px`,
           lineHeight: 1.42,
+          width: '100%',
+          minWidth: 0,
+          maxWidth: 'none',
           minHeight: `${clipTextScaled(26)}px`,
-          ...(boxW !== undefined
-            ? { minWidth: 0, maxWidth: 'none' }
-            : {
-                minWidth: `${clipTextScaled(CLIP_TEXT_DEFAULT_MIN_WIDTH - 4)}px`,
-                maxWidth: `${clipTextScaled(CLIP_TEXT_DEFAULT_MAX_WIDTH - 4)}px`
-              }),
-          ...(boxH !== undefined ? { overflowY: 'auto' } : {})
+          overflowY: 'hidden'
         }}
         onChange={(event) => onInput(annotation.id, event.target.value)}
         onBlur={() => onEnd(annotation.id)}
@@ -373,6 +371,23 @@ function ClipTextAnnotationEditor({
         onPointerDown={(event) => onRotate(event, annotation)}
       />
       <div className="cw-reader-annotation-frame-controls">
+        <button
+          type="button"
+          className="cw-reader-annotation-font-trigger"
+          data-font-trigger={annotation.id}
+          title="调整整框字号"
+          aria-label="调整整框字号"
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            onOpenFont(annotation.id, event.currentTarget.getBoundingClientRect())
+          }}
+        >
+          <span className="cw-reader-annotation-font-a">A</span>
+          {textFontScaleToSize(annotation.fontScale)}
+        </button>
         <button
           type="button"
           className="cw-reader-annotation-color-trigger"
@@ -850,6 +865,11 @@ export default function ClipEditorFullscreen({
     left: number
     top: number
   } | null>(null)
+  const [textFontPop, setTextFontPop] = useState<{
+    id: string
+    left: number
+    top: number
+  } | null>(null)
   // ---------- 自由写（与 PDF 阅读器一致：纸页直接书写 + 悬浮白板） ----------
   const [freeWriteActive, setFreeWriteActive] = useState(false)
   const [whiteboardOpen, setWhiteboardOpen] = useState(false)
@@ -937,6 +957,8 @@ export default function ClipEditorFullscreen({
   textToolActiveRef.current = textToolActive
   const textColorPopRef = useRef(false)
   textColorPopRef.current = !!textColorPop
+  const textFontPopRef = useRef(false)
+  textFontPopRef.current = !!textFontPop
   const endTextEditRef = useRef<(id: string) => void>(() => undefined)
   const annotationsRef = useRef<ReaderAnnotation[]>(annotations)
   annotationsRef.current = annotations
@@ -1406,6 +1428,11 @@ export default function ClipEditorFullscreen({
         if (textColorPopRef.current) {
           event.preventDefault()
           setTextColorPop(null)
+          return
+        }
+        if (textFontPopRef.current) {
+          event.preventDefault()
+          setTextFontPop(null)
           return
         }
         if (textToolActiveRef.current) {
@@ -2152,7 +2179,7 @@ export default function ClipEditorFullscreen({
     if (event.button !== 0 && event.pointerType === 'mouse') return
     if (
       (event.target as HTMLElement | null)?.closest(
-        '.cw-reader-annotation-rotate-handle, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-handle'
+        '.cw-reader-annotation-rotate-handle, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-font-trigger, .cw-reader-annotation-handle'
       )
     ) {
       return
@@ -2218,7 +2245,7 @@ export default function ClipEditorFullscreen({
     window.addEventListener('pointercancel', onUp)
   }
 
-  /** 文本批注缩放：拖动 8 个控点改变文本框宽高（西/北侧拖动同时移动锚点），并按比例同步字号倍率。 */
+  /** 文本批注缩放（类 WPS 文本框）：只拖动左右控点改变框宽（西侧拖动同时移动锚点），文字自动换行重排，字号不变。 */
   const startTextAnnotationResize = (
     event: ReactPointerEvent<HTMLSpanElement>,
     annotation: ReaderAnnotation,
@@ -2234,7 +2261,6 @@ export default function ClipEditorFullscreen({
     // 纸页带 CSS zoom：DOM 尺寸除以 zoom 才是纸页内局部像素。
     const zoomNow = zoomRef.current || 1
     const pageW = paperRect.width / zoomNow
-    const pageH = paperRect.height / zoomNow
     const item = (event.currentTarget as HTMLElement).closest(
       '.cw-reader-annotation-text-item'
     ) as HTMLElement | null
@@ -2242,30 +2268,20 @@ export default function ClipEditorFullscreen({
       (item?.querySelector(
         '.cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-text-card'
       ) as HTMLElement | null)?.getBoundingClientRect() ?? item?.getBoundingClientRect()
-    if (!box || !(box.width > 0) || !(box.height > 0)) return
+    if (!box || !(box.width > 0)) return
     const startAnchor = annotation.anchor ?? { x: 0.08, y: 0.08 }
     const startW =
       annotation.boxWidth !== undefined ? annotation.boxWidth : Math.round(box.width / zoomNow)
-    const startH =
-      annotation.boxHeight !== undefined ? annotation.boxHeight : Math.round(box.height / zoomNow)
-    const startFontScale = annotation.fontScale && annotation.fontScale > 0 ? annotation.fontScale : 1
     const startX = event.clientX
-    const startY = event.clientY
     const MIN_W = Math.max(20, clipTextScaled(90))
-    const MIN_H = Math.max(10, clipTextScaled(28))
     let latest = {
       anchor: { ...startAnchor },
-      boxWidth: clipTextStoredSize(startW),
-      boxHeight: clipTextStoredSize(startH),
-      fontScale: startFontScale
+      boxWidth: clipTextStoredSize(startW)
     }
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startX) / zoomNow
-      const dy = (ev.clientY - startY) / zoomNow
       let w = startW
-      let h = startH
       let ax = startAnchor.x
-      let ay = startAnchor.y
       if (mode.includes('e')) {
         const maxW = Math.max(MIN_W, pageW * (1 - startAnchor.x) - 2)
         w = Math.max(MIN_W, Math.min(maxW, startW + dx))
@@ -2275,33 +2291,12 @@ export default function ClipEditorFullscreen({
         w = Math.max(MIN_W, Math.min(maxW, startW - dx))
         ax = startAnchor.x + (startW - w) / pageW
       }
-      if (mode.includes('s')) {
-        const maxH = Math.max(MIN_H, pageH * (1 - startAnchor.y) - 2)
-        h = Math.max(MIN_H, Math.min(maxH, startH + dy))
-      }
-      if (mode.includes('n')) {
-        const maxH = Math.max(MIN_H, startH + startAnchor.y * pageH)
-        h = Math.max(MIN_H, Math.min(maxH, startH - dy))
-        ay = startAnchor.y + (startH - h) / pageH
-      }
-      let fontScale = startFontScale
-      if (startW > 0 && startH > 0) {
-        const wRatio = w / startW
-        const hRatio = h / startH
-        let ratio = 1
-        if (mode.length === 2) ratio = (wRatio + hRatio) / 2
-        else if (mode === 'e' || mode === 'w') ratio = wRatio
-        else ratio = hRatio
-        fontScale = Math.round(Math.min(4, Math.max(0.3, startFontScale * ratio)) * 100) / 100
-      }
       latest = {
         anchor: {
           x: Math.max(0, Math.min(0.98, ax)),
-          y: Math.max(0, Math.min(0.98, ay))
+          y: startAnchor.y
         },
-        boxWidth: clipTextStoredSize(w),
-        boxHeight: clipTextStoredSize(h),
-        fontScale
+        boxWidth: clipTextStoredSize(w)
       }
       applyTextTransform(annotation.id, latest, false)
     }
@@ -2314,6 +2309,26 @@ export default function ClipEditorFullscreen({
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+  }
+
+  /** 打开文本框选中框上的字号菜单（整框统一调整字号）。 */
+  const openTextAnnotationFont = (id: string, anchorRect: DOMRect) => {
+    const width = 58
+    const height = 300
+    const viewportWidth = typeof window === 'undefined' ? 1280 : window.innerWidth
+    const viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight
+    const left = Math.min(viewportWidth - width - 8, Math.max(8, anchorRect.left - 8))
+    const top =
+      anchorRect.bottom + 10 + height <= viewportHeight
+        ? anchorRect.bottom + 10
+        : Math.max(8, anchorRect.top - height - 10)
+    setTextColorPop(null)
+    setTextFontPop({ id, left: Math.round(left), top: Math.round(top) })
+  }
+
+  const applyTextAnnotationFont = (id: string, size: number) => {
+    applyTextTransform(id, { fontScale: textFontSizeToScale(size) }, true)
+    setTextFontPop(null)
   }
 
   /** 打开文本框选中框上的颜色弹出层（常用色点 + 色轮）。 */
@@ -2329,6 +2344,7 @@ export default function ClipEditorFullscreen({
         ? anchorRect.bottom + 10
         : Math.max(8, anchorRect.top - height - 10)
     const position = { id, left: Math.round(left), top: Math.round(top) }
+    setTextFontPop(null)
     setTextColorPop((previous) =>
       previous &&
       previous.id === position.id &&
@@ -2347,7 +2363,7 @@ export default function ClipEditorFullscreen({
       if (!target) return
       if (
         target.closest(
-          '.cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-color-pop, .cw-reader-annotation-color-trigger'
+          '.cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-color-pop, .cw-reader-annotation-color-trigger, .cw-reader-annotation-font-pop, .cw-reader-annotation-font-trigger'
         )
       ) {
         return
@@ -2367,7 +2383,7 @@ export default function ClipEditorFullscreen({
       if (!target) return
       if (
         target.closest(
-          '.cw-reader-annotation-text-item, .cw-reader-annotation-text-card, .cw-reader-annotation-text-frame, .cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-color-pop, .cw-reader-annotation-handle, .cw-reader-annotation-rotate-handle'
+          '.cw-reader-annotation-text-item, .cw-reader-annotation-text-card, .cw-reader-annotation-text-frame, .cw-reader-annotation-text-editor-wrap, .cw-reader-annotation-delete, .cw-reader-annotation-color-trigger, .cw-reader-annotation-color-pop, .cw-reader-annotation-font-trigger, .cw-reader-annotation-font-pop, .cw-reader-annotation-handle, .cw-reader-annotation-rotate-handle'
         )
       ) {
         return
@@ -2378,17 +2394,25 @@ export default function ClipEditorFullscreen({
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [activeTextId])
 
-  // 颜色弹层：点击别处收起。
+  // 颜色弹层 / 字号菜单：点击别处收起。
   useEffect(() => {
-    if (!textColorPop) return
+    if (!textColorPop && !textFontPop) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null
-      if (target?.closest('.cw-reader-annotation-color-pop, .cw-reader-annotation-color-trigger')) return
-      setTextColorPop(null)
+      if (textColorPop) {
+        if (!target?.closest('.cw-reader-annotation-color-pop, .cw-reader-annotation-color-trigger')) {
+          setTextColorPop(null)
+        }
+      }
+      if (textFontPop) {
+        if (!target?.closest('.cw-reader-annotation-font-pop, .cw-reader-annotation-font-trigger')) {
+          setTextFontPop(null)
+        }
+      }
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [textColorPop])
+  }, [textColorPop, textFontPop])
 
   // 顶栏「自由写」下拉：点击菜单外区域收起。
   useEffect(() => {
@@ -3941,7 +3965,7 @@ export default function ClipEditorFullscreen({
                                   const editing = editingTextId === annotation.id
                                   const fontSize = clipTextFontSize(annotation)
                                   const boxW = clipTextDisplaySize(annotation.boxWidth)
-                                  const boxH = clipTextDisplaySize(annotation.boxHeight)
+                                  const width = boxW ?? clipTextScaled(CLIP_TEXT_DEFAULT_WIDTH)
                                   return (
                                     <div
                                       key={annotation.id}
@@ -3964,6 +3988,7 @@ export default function ClipEditorFullscreen({
                                           onEnd={(id) => endTextAnnotationEdit(id)}
                                           onDelete={(id) => deleteClipAnnotation(id)}
                                           onOpenColor={openTextAnnotationColor}
+                                          onOpenFont={openTextAnnotationFont}
                                           onResize={startTextAnnotationResize}
                                           onRotate={startTextAnnotationRotate}
                                         />
@@ -3978,12 +4003,8 @@ export default function ClipEditorFullscreen({
                                               color: annotation.color,
                                               fontSize: `${fontSize}px`,
                                               lineHeight: 1.42,
-                                              ...(boxW !== undefined
-                                                ? { width: `${boxW}px`, maxWidth: 'none' }
-                                                : { maxWidth: `${clipTextScaled(CLIP_TEXT_DEFAULT_MAX_WIDTH)}px` }),
-                                              ...(boxH !== undefined
-                                                ? { height: `${boxH}px`, overflow: 'hidden' }
-                                                : {})
+                                              width: `${width}px`,
+                                              maxWidth: 'none'
                                             }}
                                             title="单击选中，双击原位编辑文本批注"
                                             onPointerDown={(event) => event.stopPropagation()}
@@ -4001,13 +4022,7 @@ export default function ClipEditorFullscreen({
                                           >
                                             <span
                                               className={`cw-reader-annotation-text-body ${body ? '' : 'is-empty'}`}
-                                              style={
-                                                boxH !== undefined
-                                                  ? { maxHeight: 'none', height: '100%', overflow: 'hidden' }
-                                                  : {
-                                                      maxHeight: `${clipTextScaled(CLIP_TEXT_DEFAULT_MAX_HEIGHT)}px`
-                                                    }
-                                              }
+                                              style={{ maxHeight: 'none', height: 'auto', overflow: 'visible' }}
                                             >
                                               {body || '输入文本'}
                                             </span>
@@ -4030,7 +4045,7 @@ export default function ClipEditorFullscreen({
                                                   key={handle}
                                                   className={`cw-reader-annotation-handle cw-reader-annotation-handle-${handle}`}
                                                   data-handle={handle}
-                                                  title="拖动缩放文本框"
+                                                  title="拖动调整文本框宽度（文字自动换行）"
                                                   onPointerDown={(event) =>
                                                     startTextAnnotationResize(event, annotation, handle)
                                                   }
@@ -4049,6 +4064,26 @@ export default function ClipEditorFullscreen({
                                                 }
                                               />
                                               <div className="cw-reader-annotation-frame-controls">
+                                                <button
+                                                  type="button"
+                                                  className="cw-reader-annotation-font-trigger"
+                                                  data-font-trigger={annotation.id}
+                                                  title="调整整框字号"
+                                                  aria-label="调整整框字号"
+                                                  onMouseDown={(event) => event.preventDefault()}
+                                                  onPointerDown={(event) => event.stopPropagation()}
+                                                  onClick={(event) => {
+                                                    event.preventDefault()
+                                                    event.stopPropagation()
+                                                    openTextAnnotationFont(
+                                                      annotation.id,
+                                                      event.currentTarget.getBoundingClientRect()
+                                                    )
+                                                  }}
+                                                >
+                                                  <span className="cw-reader-annotation-font-a">A</span>
+                                                  {textFontScaleToSize(annotation.fontScale)}
+                                                </button>
                                                 <button
                                                   type="button"
                                                   className="cw-reader-annotation-color-trigger"
@@ -4430,6 +4465,41 @@ export default function ClipEditorFullscreen({
           </aside>
         </div>
 
+        {textFontPop && (() => {
+          const fontAnnotation = annotations.find((item) => item.id === textFontPop.id)
+          if (!fontAnnotation) return null
+          const currentSize = textFontScaleToSize(fontAnnotation.fontScale)
+          return createPortal(
+            <div
+              className="cw-reader-annotation-font-pop"
+              role="menu"
+              aria-label="选择整框字号"
+              style={{ left: textFontPop.left, top: textFontPop.top }}
+              onMouseDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {TEXT_ANNOTATION_FONT_SIZES.map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  role="menuitem"
+                  className={`cw-reader-annotation-font-option ${
+                    currentSize === size ? 'active' : ''
+                  }`}
+                  data-font-size={size}
+                  title={`整框字号 ${size}`}
+                  aria-label={`整框字号 ${size}`}
+                  aria-pressed={currentSize === size}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyTextAnnotationFont(fontAnnotation.id, size)}
+                >
+                  {size}
+                </button>
+              ))}
+            </div>,
+            document.body
+          )
+        })()}
         {textColorPop && (() => {
           const popAnnotation = annotations.find((item) => item.id === textColorPop.id)
           if (!popAnnotation) return null
