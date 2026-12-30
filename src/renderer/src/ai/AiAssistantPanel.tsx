@@ -2632,7 +2632,7 @@ export default function AiAssistantPanel({
   const saveAnswerToAnnotation = async (message: AiChatItem) => {
     if (!message.content.trim()) return
     if (!onSaveAnnotation) {
-      showNotice('请先在阅读器中打开这篇文献的 PDF，再写入注释')
+      showNotice('请先在阅读器中打开这篇文献，再写入注释')
       return
     }
     const page = citedPage(message.content) || pageRef.current || 1
@@ -2648,7 +2648,7 @@ export default function AiAssistantPanel({
   const saveCodeBlockToAnnotation = async (code: string) => {
     if (!code.trim()) return
     if (!onSaveAnnotation) {
-      showNotice('请先在阅读器中打开这篇文献的 PDF，再写入注释')
+      showNotice('请先在阅读器中打开这篇文献，再写入注释')
       return
     }
     const page = citedPage(code) || pageRef.current || 1

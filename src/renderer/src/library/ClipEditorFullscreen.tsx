@@ -4360,16 +4360,24 @@ export default function ClipEditorFullscreen({
                         onOpenSettings={onOpenSettings}
                         onOpenInBrowser={openLink}
                         onSaveAnnotation={(text, preferredPage) => {
+                          // 与 PDF 阅读器一致：AI 回答原样写入一条 AI 批注（kind=text + source=ai），
+                          // 只在左侧「批注」区展示，不落到纸页上。
+                          const content = text.replace(/\r\n?/g, '\n').trim()
+                          if (!content) return { ok: false, message: '回答内容为空，无法写入注释。' }
+                          const page = Math.max(1, Math.floor(Number(preferredPage) || 1))
                           const annotation = makeReaderAnnotation({
-                            page: preferredPage ?? 1,
-                            kind: 'note',
-                            color: selColor || DEFAULT_ANNOTATION_COLOR,
-                            text: text.trim().slice(0, 8000),
-                            comment: '',
-                            rects: []
+                            page,
+                            kind: 'text',
+                            color: '#2ea8e5',
+                            source: 'ai',
+                            text: content
                           })
                           setAnnotations(addReaderAnnotation(clipDocKey, annotation))
-                          return { ok: true, message: '已保存到左侧「批注」' }
+                          setActiveAnnotationId(annotation.id)
+                          return {
+                            ok: true,
+                            message: `已写入第 ${page} 页批注，可在左侧「批注」区查看`
+                          }
                         }}
                       />
                     </div>
