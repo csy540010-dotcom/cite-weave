@@ -5,7 +5,6 @@
  * - 按文献（docKey = recordId:attachmentId）保存在 localStorage，与阅读笔记、AI 笔记互不混用。
  */
 
-import { markdownToPlainText } from './outlineOrganizer'
 
 export type AnnotationKind = 'highlight' | 'underline' | 'text' | 'note' | 'area'
 
@@ -231,8 +230,9 @@ function sanitizeAnnotation(value: unknown, docKey: string): ReaderAnnotation | 
     Math.abs(anchor.x - 0.56) < 0.005
   const source: 'ai' | undefined = item.source === 'ai' || legacyAiText ? 'ai' : undefined
   const pinned = item.pinned === true ? true : undefined
-  // AI 写入的批注统一转为纯文本：旧版本可能带着 ## / ** 等 Markdown 标记，加载时一并清理。
-  if (source === 'ai') text = markdownToPlainText(text) || text
+  // AI 写入的批注按原样保存：仅统一换行符，不重排 Markdown / TXT 的缩进、空行与编号，
+  // 避免 AI 整理好的 TXT 在读取存储时再次被改写导致乱版。
+  if (source === 'ai') text = text.replace(/\r\n?/g, '\n')
   if (kind === 'text') {
     // AI 批注只保存在侧栏，不落在 PDF 页面上，因此不要求有页面锚点
     if (!anchor && source !== 'ai') return null

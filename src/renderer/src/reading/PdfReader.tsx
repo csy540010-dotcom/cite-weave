@@ -33,7 +33,6 @@ import {
   type PdfNavHotspot,
   type PdfNavigationIndex
 } from './pdfNavigation'
-import { markdownToPlainText } from './outlineOrganizer'
 import RightToolRail, { type RightTool } from '../browser/RightToolRail'
 import GeneralBrowserPanel from '../browser/GeneralBrowserPanel'
 import DownloadPanel from '../browser/DownloadPanel'
@@ -5094,14 +5093,14 @@ export default function PdfReader({
     notifyAnnotationsChanged(annotationKey)
   }
 
-  /** AI 助手「写入注释」：把回答写入当前文献的一条文本批注，仅在左侧「批注」区展示，不绘制在 PDF 页面上。 */
+  /** AI 助手「写入注释」：把回答原样写入当前文献的一条文本批注，仅在左侧「批注」区展示，不绘制在 PDF 页面上。 */
   const saveAiAnswerAsAnnotation = (
     text: string,
     preferredPage?: number
   ): { ok: boolean; message: string } => {
-    const raw = text.trim()
-    // 写入前统一去掉 ## / ** 等 Markdown 标记，避免 AI 回答原样带格式进入批注
-    const content = markdownToPlainText(raw) || raw
+    // 原样保留 AI 整理出的 TXT / Markdown：仅统一换行符并去掉首尾空行，
+    // 不再做 Markdown 转纯文本重排，避免缩进、空行、列表编号被打乱。
+    const content = text.replace(/\r\n?/g, '\n').trim()
     if (!content) return { ok: false, message: '回答内容为空，无法写入注释。' }
     const maxPage = Math.max(1, pageCount || pageRef.current || 1)
     const target = Math.floor(Number(preferredPage) || pageRef.current || 1)

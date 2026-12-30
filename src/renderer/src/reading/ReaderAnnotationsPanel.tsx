@@ -269,7 +269,7 @@ export default function AnnotationsPanel({
             </div>
             {matched.map((annotation) => {
               const active = annotation.id === activeId
-              const quote = annotation.text.replace(/\s+/g, ' ').trim()
+              const quote = annotation.text.replace(/\r\n?/g, '\n').trim()
               const isAi = annotation.source === 'ai'
               const isText = annotation.kind === 'text'
               // AI 批注始终只展示在侧栏；文本批注内容较长、高亮/下划线批注的评论较长（超过 60 字或含换行）时，

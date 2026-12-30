@@ -3003,6 +3003,8 @@
   font-family: inherit;
   font-size: 12px;
   line-height: 1.55;
+  white-space: pre-wrap;
+  tab-size: 2;
   outline: none;
   resize: vertical;
 }
@@ -3235,6 +3237,7 @@
   color: #27272a;
   font-size: 12px;
   line-height: 1.45;
+  white-space: pre-wrap;
   word-break: break-word;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -3456,11 +3459,13 @@
   border-radius: 6px;
   background: #f7f4fd;
   color: #5b3fa8;
+  white-space: pre-wrap;
 }
 
 /* 浮框里高亮/下划线的引文与评论：引文用引号弱化，评论单独标注 */
 .cw-reader-anno-viewer-quote {
   color: #3f3f46;
+  white-space: pre-wrap;
 }
 
 .cw-reader-anno-viewer-comment-label {

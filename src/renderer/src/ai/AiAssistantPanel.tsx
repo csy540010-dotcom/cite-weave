@@ -2628,7 +2628,7 @@ export default function AiAssistantPanel({
     )
   }
 
-  /** 把 AI 回答整理为纯文本后写入当前文献的批注（去掉 ## / ** 等 Markdown 标记）。 */
+  /** 把 AI 回答原样写入当前文献的批注（保留 TXT / Markdown 的换行、缩进与编号）。 */
   const saveAnswerToAnnotation = async (message: AiChatItem) => {
     if (!message.content.trim()) return
     if (!onSaveAnnotation) {
@@ -2636,9 +2636,8 @@ export default function AiAssistantPanel({
       return
     }
     const page = citedPage(message.content) || pageRef.current || 1
-    const plainText = markdownToPlainText(message.content)
     try {
-      const result = await onSaveAnnotation(plainText || message.content.trim(), page)
+      const result = await onSaveAnnotation(message.content, page)
       showNotice(result.message || (result.ok ? '已写入注释' : '写入注释失败'))
     } catch (error) {
       showNotice(`写入注释失败：${error instanceof Error ? error.message : '未知错误'}`)
