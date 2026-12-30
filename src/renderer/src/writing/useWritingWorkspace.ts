@@ -76,6 +76,13 @@ export function useWritingWorkspace() {
       keywords: template ? [...template.keywords] : [],
       content: template?.content || '',
       outline: template?.outline ? JSON.parse(JSON.stringify(template.outline)) : [],
+      ...(template
+        ? {
+            templateId: template.id,
+            templateName: template.name,
+            templateSections: JSON.parse(JSON.stringify(template.sections ?? []))
+          }
+        : {}),
       references: [],
       tags: [],
       collections: assigned,

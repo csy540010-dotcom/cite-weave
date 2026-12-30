@@ -16,7 +16,8 @@ import {
   referenceFromRecord,
   type WritingOutlineNode,
   type WritingPaper,
-  type WritingReference
+  type WritingReference,
+  type WritingTemplateSection
 } from './writingStore'
 import {
   applyCitationMarkers,
@@ -29,10 +30,15 @@ import {
 import TypesetStudio from './TypesetStudio'
 import WritingNavigator from './WritingNavigator'
 import {
+  deriveSectionsFromOutline,
   loadWritingTemplates,
+  makeTemplateSectionId,
+  parseTemplateFile,
   saveWritingTemplates,
+  serializeTemplateFile,
   templateFromPaper
 } from './writingTemplates'
+import { buildBodyFromTemplate, resolveSectionOutlineNode, sectionContentText } from './writingTemplateLayout'
 import { exportWritingPaper } from './paperExport'
 import { outlineFromContent, type ParsedPaperSource } from './paperSource'
 import {
@@ -63,7 +69,7 @@ type Props = {
   onClose: () => void
 }
 
-type SidePanel = 'none' | 'refs' | 'ai'
+type SidePanel = 'none' | 'refs' | 'ai' | 'template'
 
 function formatTime(value: number): string {
   if (!value) return '—'
@@ -132,8 +138,24 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const [references, setReferences] = useState<WritingReference[]>(paper.references)
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [navCollapsed, setNavCollapsed] = useState(false)
+  // 模板区域（可自由增删改；新建论文时来自所选模板，老论文从大纲推导）
+  const [templateName, setTemplateName] = useState(paper.templateName || '当前模板')
+  const [templateSections, setTemplateSections] = useState<WritingTemplateSection[]>(() => {
+    if (paper.templateSections && paper.templateSections.length > 0) {
+      return paper.templateSections.map((section) => ({ ...section }))
+    }
+    return deriveSectionsFromOutline(paper.outline ?? [])
+  })
+  const [templateEditMode, setTemplateEditMode] = useState(false)
+  const [outlineFollow, setOutlineFollow] = useState(Boolean(paper.outlineFollow))
+  const outlineFollowRef = useRef(outlineFollow)
+  outlineFollowRef.current = outlineFollow
+  const [layoutPrompt, setLayoutPrompt] = useState<'none' | 'write-outline' | 'typeset'>('none')
+  const [followPrompt, setFollowPrompt] = useState<'none' | 'after-layout' | 'after-typeset'>('none')
+  const [pendingInsertHtml, setPendingInsertHtml] = useState('')
+  const templateFileRef = useRef<HTMLInputElement | null>(null)
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
-  const [templateName, setTemplateName] = useState('')
+  const [templateSaveName, setTemplateSaveName] = useState('')
   const [templateDesc, setTemplateDesc] = useState('')
   const [templateNotice, setTemplateNotice] = useState('')
 
@@ -343,8 +365,42 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
     [title, authors, affiliation, abstract, keywordsInput, content, references, citationConfig]
   )
 
+  /** 模板区域 ↔ 大纲 ↔ 正文 的映射视图：每个区域对应哪个大纲节点、正文是否已有内容。 */
+  const sectionViews = useMemo(() => {
+    const used = new Set<string>()
+    return templateSections.map((section, index) => {
+      const node = resolveSectionOutlineNode(section, index, outline, used)
+      if (node) used.add(node.id)
+      const hasBody = Boolean(sectionContentText(section, outline, content, index, new Set()))
+      return { section, index, node, hasBody }
+    })
+  }, [templateSections, outline, content])
+
+  const jumpToTemplateSection = (section: WritingTemplateSection, node?: WritingOutlineNode): void => {
+    const root = document.querySelector('.cw-writer-body .cw-rt-surface')
+    if (!root) return
+    const key = (node?.text || section.title || '').replace(/\s+/g, '').toLowerCase()
+    const headings = Array.from(root.querySelectorAll('h1, h2, h3, h4'))
+    const target =
+      headings.find(
+        (heading) => (heading.textContent || '').replace(/\s+/g, '').toLowerCase() === key
+      ) ?? headings[sectionViews.findIndex((view) => view.section.id === section.id)]
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
   const updateContent = (html: string): void => {
     setContent(html)
+    contentRef.current = html
+    // 「大纲跟随正文」：正文标题增删改时自动反向同步大纲
+    if (outlineFollowRef.current) {
+      const nextOutline = outlineFromContent(html, outlineRef.current)
+      if (JSON.stringify(nextOutline) !== JSON.stringify(outlineRef.current)) {
+        outlineRef.current = nextOutline
+        setOutline(nextOutline)
+        scheduleSave({ content: sanitizeForPaper(html), outline: nextOutline })
+        return
+      }
+    }
     scheduleSave({ content: sanitizeForPaper(html) })
   }
 
@@ -354,9 +410,149 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
     scheduleSave({ outline: next })
   }
 
+  const updateTemplateSections = (next: WritingTemplateSection[]): void => {
+    setTemplateSections(next)
+    scheduleSave({ templateSections: next })
+  }
+
+  const addTemplateSection = (): void => {
+    updateTemplateSections([
+      ...templateSections,
+      { id: makeTemplateSectionId(), title: '新章节' }
+    ])
+  }
+
+  const removeTemplateSection = (id: string): void => {
+    updateTemplateSections(templateSections.filter((section) => section.id !== id))
+  }
+
+  const moveTemplateSection = (id: string, delta: number): void => {
+    const index = templateSections.findIndex((section) => section.id === id)
+    const target = index + delta
+    if (index < 0 || target < 0 || target >= templateSections.length) return
+    const next = [...templateSections]
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
+    updateTemplateSections(next)
+  }
+
+  const renameTemplateSection = (id: string, title: string): void => {
+    updateTemplateSections(
+      templateSections.map((section) => (section.id === id ? { ...section, title } : section))
+    )
+  }
+
+  const updateTemplateSectionHint = (id: string, hint: string): void => {
+    updateTemplateSections(
+      templateSections.map((section) =>
+        section.id === id ? { ...section, hint: hint.trim() ? hint : undefined } : section
+      )
+    )
+  }
+
+  const updateTemplateName = (name: string): void => {
+    setTemplateName(name)
+    scheduleSave({ templateName: name })
+  }
+
+  const rebuildSectionsFromOutline = (): void => {
+    const next = deriveSectionsFromOutline(outlineRef.current)
+    if (next.length === 0) {
+      setTemplateNotice('大纲还是空的：请先在左侧大纲里添加章节')
+      window.setTimeout(() => setTemplateNotice(''), 2600)
+      return
+    }
+    updateTemplateSections(next)
+    setTemplateEditMode(true)
+  }
+
+  const setOutlineFollowPersisted = (next: boolean): void => {
+    setOutlineFollow(next)
+    outlineFollowRef.current = next
+    scheduleSave({ outlineFollow: next })
+  }
+
+  /** 把大纲按模板区域写进正文（保留同标题下已有正文），并询问是否让大纲跟随。 */
+  const applyOutlineLayout = (options: { closePrompt?: boolean; showFollow?: boolean } = {}): void => {
+    const nextContent = buildBodyFromTemplate(templateSections, outlineRef.current, contentRef.current)
+    setContent(nextContent)
+    contentRef.current = nextContent
+    scheduleSave({ content: sanitizeForPaper(nextContent) })
+    if (options.closePrompt) setLayoutPrompt('none')
+    if (options.showFollow !== false) setFollowPrompt('after-layout')
+  }
+
   const writeOutlineToBody = (html: string): void => {
-    editorHandle.current?.focusEnd()
-    editorHandle.current?.insertHtml(html)
+    // 先询问是否按模板 / 大纲排版；用户选「仅插入」时再走原来的插入行为
+    setPendingInsertHtml(html)
+    setLayoutPrompt('write-outline')
+  }
+
+  const openTypesetWithPrompt = (): void => {
+    flushSave()
+    if (outlineRef.current.length > 0) {
+      setLayoutPrompt('typeset')
+      return
+    }
+    setTypesetOpen(true)
+  }
+
+  const applyTemplateToCurrent = (sections: WritingTemplateSection[], name: string): void => {
+    setTemplateSections(sections)
+    setTemplateName(name)
+    scheduleSave({ templateSections: sections, templateName: name })
+  }
+
+  const importTemplateIntoPaper = async (file: File): Promise<void> => {
+    try {
+      const text = await file.text()
+      const result = parseTemplateFile(text)
+      if (result.templates.length === 0) {
+        setTemplateNotice(`导入失败：${result.error || '模板文件无效'}`)
+        return
+      }
+      const template = result.templates[0]
+      applyTemplateToCurrent(template.sections, template.name)
+      if (template.outline.length > 0) {
+        updateOutline(template.outline)
+      }
+      setTemplateNotice(`已导入模板「${template.name}」并应用到当前论文`)
+      window.setTimeout(() => setTemplateNotice(''), 3000)
+    } catch (error) {
+      setTemplateNotice(`导入失败：${error instanceof Error ? error.message : '读取文件出错'}`)
+    }
+  }
+
+  const exportCurrentTemplate = (): void => {
+    try {
+      const snapshot: WritingPaper = {
+        ...paper,
+        title,
+        authors,
+        affiliation,
+        abstract,
+        keywords: parseKeywordsInput(keywordsInput),
+        content,
+        outline,
+        references,
+        templateName,
+        templateSections
+      }
+      const template = templateFromPaper(snapshot, templateName || '我的模板', '')
+      const blob = new Blob([serializeTemplateFile(template)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${template.name.replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || '模板'}.json`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      setTemplateNotice(`已导出模板「${template.name}」`)
+      window.setTimeout(() => setTemplateNotice(''), 3000)
+    } catch {
+      setTemplateNotice('导出模板失败')
+    }
   }
 
   /** 排版工作室左侧源码改动后，实时回写论文并触发引用角标重排。 */
@@ -397,13 +593,13 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
 
   const openTemplateDialog = (): void => {
     flushSave()
-    setTemplateName(title.trim() || '论文模板')
+    setTemplateSaveName(title.trim() || '论文模板')
     setTemplateDesc('')
     setTemplateDialogOpen(true)
   }
 
   const confirmSaveTemplate = (): void => {
-    const name = templateName.trim()
+    const name = templateSaveName.trim()
     if (!name) return
     flushSave()
     const snapshot: WritingPaper = {
@@ -415,7 +611,9 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
       keywords: parseKeywordsInput(keywordsInput),
       content,
       outline,
-      references
+      references,
+      templateName,
+      templateSections
     }
     const template = templateFromPaper(snapshot, name, templateDesc)
     const existing = loadWritingTemplates()
@@ -585,6 +783,9 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
       setExportNotice({ text: `导出失败：${result.error}`, error: true })
     } else if (result?.path) {
       setExportNotice({ text: '已导出：', path: result.path })
+      if (outlineRef.current.length > 0 && !outlineFollowRef.current) {
+        setFollowPrompt('after-typeset')
+      }
     }
   }
 
@@ -712,104 +913,119 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
     <div className="cw-writer-backdrop" data-writing-editor role="dialog" aria-modal="true" aria-label="论文写作">
       <div className="cw-writer-window">
         <header className="cw-writer-topbar">
-          <button
-            type="button"
-            className={`cw-writer-btn cw-writer-nav-toggle ${navCollapsed ? '' : 'is-active'}`}
-            data-writer-action="nav-toggle"
-            title={navCollapsed ? '展开侧边栏（目录 / 大纲 / 思维导图）' : '收起侧边栏（目录 / 大纲 / 思维导图）'}
-            aria-label="切换写作侧边栏"
-            onClick={() => setNavCollapsed((value) => !value)}
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="M9 4v16M12 9h6M12 13h6" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="cw-writer-btn cw-writer-back"
-            data-writer-action="close"
-            title="完成写作并返回论文列表"
-            onClick={() => {
-              flushSave()
-              onClose()
-            }}
-          >
-            ← 返回列表
-          </button>
-          <div className="cw-writer-doc-name" title={title || '未命名论文'}>
-            {title.trim() || '未命名论文'}
+          <div className="cw-writer-topbar-left">
+            <button
+              type="button"
+              className={`cw-writer-icon-btn ${navCollapsed ? '' : 'is-active'}`}
+              data-writer-action="nav-toggle"
+              title={navCollapsed ? '展开侧边栏（目录 / 大纲 / 思维导图）' : '收起侧边栏（目录 / 大纲 / 思维导图）'}
+              aria-label="切换写作侧边栏"
+              onClick={() => setNavCollapsed((value) => !value)}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M9 4v16M12 9h6M12 13h6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="cw-writer-icon-btn cw-writer-back"
+              data-writer-action="close"
+              title="返回论文列表"
+              aria-label="返回论文列表"
+              onClick={() => {
+                flushSave()
+                onClose()
+              }}
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+            <div className="cw-writer-doc-block">
+              <div className="cw-writer-doc-name" title={title || '未命名论文'}>
+                {title.trim() || '未命名论文'}
+              </div>
+              <div className="cw-writer-doc-meta">
+                <span className={`cw-writer-save-state ${saveState === 'saving' ? 'is-saving' : ''}`}>
+                  {saveState === 'saving' ? '保存中…' : '已保存'}
+                </span>
+                <span className="cw-writer-meta-dot" aria-hidden="true" />
+                <span className="cw-writer-wordcount" title="正文字数（含摘要，不计空白）">
+                  {wordCount.toLocaleString('zh-CN')} 字
+                </span>
+                <span className="cw-writer-meta-dot" aria-hidden="true" />
+                <span className="cw-writer-template-badge" title="当前模板">
+                  {templateName || '当前模板'}
+                </span>
+              </div>
+            </div>
           </div>
-          <span className={`cw-writer-save-state ${saveState === 'saving' ? 'is-saving' : ''}`}>
-            {saveState === 'saving' ? '保存中…' : '已保存'}
-          </span>
-          <span className="cw-writer-wordcount" title="正文字数（含摘要，不计空白）">
-            {wordCount.toLocaleString('zh-CN')} 字
-          </span>
-          <span className="cw-writer-topbar-spacer" />
-          <button
-            type="button"
-            className="cw-writer-btn"
-            data-writer-action="cite"
-            title="从文献库选择文献并插入引用角标"
-            onClick={() => {
-              setCiteQuery('')
-              setCiteOpen(true)
-            }}
-          >
-            引用文献
-          </button>
-          <button
-            type="button"
-            className={`cw-writer-btn ${sidePanel === 'refs' ? 'is-active' : ''}`}
-            data-writer-action="refs"
-            title="管理参考文献列表"
-            onClick={() => toggleSidePanel('refs')}
-          >
-            参考文献{references.length > 0 ? `（${references.length}）` : ''}
-          </button>
-          <button
-            type="button"
-            className={`cw-writer-btn cw-writer-ai-toggle ${sidePanel === 'ai' ? 'is-active' : ''}`}
-            data-writer-action="ai"
-            title="打开 AI 润色与写作建议面板"
-            onClick={() => toggleSidePanel('ai')}
-          >
-            AI 润色
-          </button>
-          <button
-            type="button"
-            className="cw-writer-btn"
-            data-writer-action="save-template"
-            title="把当前论文的正文结构、大纲、关键词与单位保存为我的模板"
-            onClick={openTemplateDialog}
-          >
-            存为模板
-          </button>
-          <button
-            type="button"
-            className="cw-writer-btn cw-writer-export-btn"
-            data-writer-action="typeset"
-            title="选期刊/会议模板，一键排版并导出"
-            disabled={exportBusy !== null}
-            onClick={() => {
-              flushSave()
-              setTypesetOpen(true)
-            }}
-          >
-            {exportBusy ? '正在导出…' : '一键排版'}
-          </button>
-          <button
-            type="button"
-            className="cw-writer-btn cw-writer-done"
-            data-writer-action="done"
-            onClick={() => {
-              flushSave()
-              onClose()
-            }}
-          >
-            完成
-          </button>
+          <div className="cw-writer-topbar-right">
+            <div className="cw-writer-topbar-group">
+              <button
+                type="button"
+                className="cw-writer-btn"
+                data-writer-action="cite"
+                title="从文献库选择文献并插入引用角标"
+                onClick={() => {
+                  setCiteQuery('')
+                  setCiteOpen(true)
+                }}
+              >
+                引用文献
+              </button>
+              <button
+                type="button"
+                className={`cw-writer-btn ${sidePanel === 'refs' ? 'is-active' : ''}`}
+                data-writer-action="refs"
+                title="管理参考文献列表"
+                onClick={() => toggleSidePanel('refs')}
+              >
+                参考文献{references.length > 0 ? `（${references.length}）` : ''}
+              </button>
+              <button
+                type="button"
+                className={`cw-writer-btn cw-writer-ai-toggle ${sidePanel === 'ai' ? 'is-active' : ''}`}
+                data-writer-action="ai"
+                title="打开 AI 润色与写作建议面板"
+                onClick={() => toggleSidePanel('ai')}
+              >
+                AI 润色
+              </button>
+              <button
+                type="button"
+                className={`cw-writer-btn ${sidePanel === 'template' ? 'is-active' : ''}`}
+                data-writer-action="template"
+                title="模板区域：把大纲内容放进模板章节、编辑 / 导入 / 自定义模板"
+                onClick={() => toggleSidePanel('template')}
+              >
+                模板
+              </button>
+            </div>
+            <span className="cw-writer-topbar-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="cw-writer-btn cw-writer-export-btn"
+              data-writer-action="typeset"
+              title="选期刊/会议模板，一键排版并导出"
+              disabled={exportBusy !== null}
+              onClick={openTypesetWithPrompt}
+            >
+              {exportBusy ? '正在导出…' : '一键排版'}
+            </button>
+            <button
+              type="button"
+              className="cw-writer-btn cw-writer-done"
+              data-writer-action="done"
+              onClick={() => {
+                flushSave()
+                onClose()
+              }}
+            >
+              完成
+            </button>
+          </div>
         </header>
 
         {/* Word 风格功能区：格式工具条（RichTextEditor portal 目标） */}
@@ -907,6 +1123,225 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
               )}
             </article>
           </div>
+
+          {sidePanel === 'template' && (
+            <aside className="cw-writer-side cw-writer-template-panel" aria-label="模板区域">
+              <div className="cw-writer-side-head">
+                <strong>模板区域</strong>
+                <button type="button" className="cw-writer-side-close" title="关闭" onClick={() => setSidePanel('none')}>
+                  ×
+                </button>
+              </div>
+              <div className="cw-writer-tpl-name-row">
+                <label htmlFor="cw-writer-tpl-name">模板</label>
+                <input
+                  id="cw-writer-tpl-name"
+                  data-template-name
+                  type="text"
+                  value={templateName}
+                  placeholder="模板名称"
+                  onChange={(event) => updateTemplateName(event.target.value)}
+                />
+              </div>
+              <div className="cw-writer-tpl-actions">
+                <button
+                  type="button"
+                  className={`cw-writer-tpl-chip ${templateEditMode ? 'is-active' : ''}`}
+                  data-template-edit-toggle
+                  title="编辑模板区域：改标题、加说明、增删、调整顺序"
+                  onClick={() => setTemplateEditMode((value) => !value)}
+                >
+                  {templateEditMode ? '完成编辑' : '编辑模板'}
+                </button>
+                <button
+                  type="button"
+                  className="cw-writer-tpl-chip"
+                  data-template-rebuild
+                  title="按当前大纲的顶层章节重建模板区域"
+                  onClick={rebuildSectionsFromOutline}
+                >
+                  从大纲重建
+                </button>
+                <button
+                  type="button"
+                  className="cw-writer-tpl-chip"
+                  data-template-import
+                  title="从 JSON 模板文件导入并应用到当前论文"
+                  onClick={() => templateFileRef.current?.click()}
+                >
+                  导入模板
+                </button>
+                <button
+                  type="button"
+                  className="cw-writer-tpl-chip"
+                  data-template-export
+                  title="把当前模板导出为 JSON 文件"
+                  onClick={exportCurrentTemplate}
+                >
+                  导出模板
+                </button>
+                <button
+                  type="button"
+                  className="cw-writer-tpl-chip"
+                  data-template-save
+                  title="把当前模板保存到模板库，下次新建论文可直接选用"
+                  onClick={openTemplateDialog}
+                >
+                  存为模板
+                </button>
+              </div>
+              <input
+                ref={templateFileRef}
+                type="file"
+                accept=".json,application/json"
+                className="cw-writer-hidden-file"
+                data-template-file-input
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ''
+                  if (file) void importTemplateIntoPaper(file)
+                }}
+              />
+              <div className="cw-writer-tpl-follow-row">
+                <span>大纲跟随正文</span>
+                <button
+                  type="button"
+                  className={`cw-writer-tpl-switch ${outlineFollow ? 'is-on' : ''}`}
+                  data-outline-follow-toggle
+                  title={
+                    outlineFollow
+                      ? '已开启：正文标题增删改时大纲自动同步（点击关闭）'
+                      : '未开启：大纲只在手动编辑时变化（点击开启）'
+                  }
+                  onClick={() => setOutlineFollowPersisted(!outlineFollow)}
+                >
+                  {outlineFollow ? '已开启' : '已关闭'}
+                </button>
+              </div>
+              <div className="cw-writer-tpl-list" data-template-sections>
+                {sectionViews.length === 0 ? (
+                  <p className="cw-writer-side-empty">
+                    还没有模板区域。可以先在左侧添加大纲，再点「从大纲重建」。
+                  </p>
+                ) : (
+                  sectionViews.map((view, viewIndex) => {
+                    const { section, node, hasBody } = view
+                    return (
+                      <div
+                        key={section.id}
+                        className={`cw-writer-tpl-card ${node ? 'is-matched' : 'is-empty'}`}
+                        data-template-section={section.id}
+                      >
+                        <div className="cw-writer-tpl-card-head">
+                          <span className="cw-writer-tpl-index">{viewIndex + 1}</span>
+                          {templateEditMode ? (
+                            <input
+                              className="cw-writer-tpl-title-input"
+                              data-template-section-title={section.id}
+                              type="text"
+                              value={section.title}
+                              placeholder="章节标题"
+                              aria-label="模板区域标题"
+                              onChange={(event) => renameTemplateSection(section.id, event.target.value)}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              className="cw-writer-tpl-title-btn"
+                              title="在正文中定位该章节"
+                              onClick={() => jumpToTemplateSection(section, node)}
+                            >
+                              {section.title || '未命名章节'}
+                            </button>
+                          )}
+                          {templateEditMode && (
+                            <span className="cw-writer-tpl-card-ops">
+                              <button
+                                type="button"
+                                className="cw-writer-tpl-op"
+                                title="上移"
+                                disabled={viewIndex === 0}
+                                onClick={() => moveTemplateSection(section.id, -1)}
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                className="cw-writer-tpl-op"
+                                title="下移"
+                                disabled={viewIndex === sectionViews.length - 1}
+                                onClick={() => moveTemplateSection(section.id, 1)}
+                              >
+                                ↓
+                              </button>
+                              <button
+                                type="button"
+                                className="cw-writer-tpl-op is-danger"
+                                title="删除该区域"
+                                onClick={() => removeTemplateSection(section.id)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          )}
+                        </div>
+                        {templateEditMode && (
+                          <input
+                            className="cw-writer-tpl-hint-input"
+                            data-template-section-hint={section.id}
+                            type="text"
+                            value={section.hint || ''}
+                            placeholder="写作提示（选填），例如：交代研究背景与问题"
+                            aria-label="模板区域写作提示"
+                            onChange={(event) => updateTemplateSectionHint(section.id, event.target.value)}
+                          />
+                        )}
+                        {!templateEditMode && section.hint && (
+                          <p className="cw-writer-tpl-hint">{section.hint}</p>
+                        )}
+                        <div className="cw-writer-tpl-card-meta">
+                          {node ? (
+                            <span className="cw-writer-tpl-outline" title="对应的大纲节点">
+                              大纲：{node.text || '（未命名）'}
+                              {(node.children?.length || 0) > 0
+                                ? ` · ${node.children?.length} 个子节点`
+                                : ''}
+                            </span>
+                          ) : (
+                            <span className="cw-writer-tpl-outline is-empty">未匹配大纲节点</span>
+                          )}
+                          <span className={`cw-writer-tpl-body-tag ${hasBody ? 'has-body' : ''}`}>
+                            {hasBody ? '正文已有内容' : '正文待填写'}
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+              <div className="cw-writer-tpl-footer">
+                {templateEditMode && (
+                  <button
+                    type="button"
+                    className="cw-writer-tpl-add"
+                    data-template-section-add
+                    onClick={addTemplateSection}
+                  >
+                    ＋ 添加区域
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="cw-writer-btn primary cw-writer-tpl-apply"
+                  data-template-apply
+                  title="按模板区域把大纲内容写进正文（保留同标题下已有正文）"
+                  onClick={() => applyOutlineLayout({ closePrompt: true, showFollow: true })}
+                >
+                  按模板排版正文
+                </button>
+              </div>
+            </aside>
+          )}
 
           {sidePanel === 'refs' && (
             <aside className="cw-writer-side cw-writer-refs-panel" aria-label="参考文献管理">
@@ -1150,10 +1585,10 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                 <input
                   autoFocus
                   data-template-name-input
-                  value={templateName}
-                  onChange={(event) => setTemplateName(event.target.value)}
+                  value={templateSaveName}
+                  onChange={(event) => setTemplateSaveName(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && templateName.trim()) confirmSaveTemplate()
+                    if (event.key === 'Enter' && templateSaveName.trim()) confirmSaveTemplate()
                   }}
                 />
               </label>
@@ -1174,12 +1609,171 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                   type="button"
                   className="cw-writer-btn primary"
                   data-template-confirm
-                  disabled={!templateName.trim()}
+                  disabled={!templateSaveName.trim()}
                   onClick={confirmSaveTemplate}
                 >
                   保存模板
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {layoutPrompt !== 'none' && (
+        <div
+          className="cw-writer-modal-backdrop"
+          onClick={() => {
+            setLayoutPrompt('none')
+            setPendingInsertHtml('')
+          }}
+        >
+          <div
+            className="cw-writer-prompt"
+            role="dialog"
+            aria-modal="true"
+            aria-label="按大纲排版"
+            data-layout-prompt={layoutPrompt}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="cw-writer-prompt-head">
+              <strong>
+                {layoutPrompt === 'write-outline' ? '按大纲排版正文？' : '排版前先按大纲整理正文？'}
+              </strong>
+              <button
+                type="button"
+                className="cw-writer-side-close"
+                title="关闭"
+                onClick={() => {
+                  setLayoutPrompt('none')
+                  setPendingInsertHtml('')
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <p className="cw-writer-prompt-text">
+              {layoutPrompt === 'write-outline'
+                ? `大纲里有 ${outline.length} 个章节，模板有 ${templateSections.length} 个区域。按模板排版会把大纲标题和子标题写进正文对应区域，并保留同标题下已写的内容；也可以只把大纲标题插入正文。`
+                : `当前大纲有 ${outline.length} 个章节。建议先按模板区域把大纲整理成正文标题（保留同标题下已写内容），再进入排版导出；也可以直接进入排版。`}
+            </p>
+            <div className="cw-writer-prompt-actions">
+              <button
+                type="button"
+                className="cw-writer-btn"
+                onClick={() => {
+                  setLayoutPrompt('none')
+                  setPendingInsertHtml('')
+                }}
+              >
+                取消
+              </button>
+              {layoutPrompt === 'write-outline' ? (
+                <>
+                  <button
+                    type="button"
+                    className="cw-writer-btn"
+                    data-layout-insert-only
+                    onClick={() => {
+                      const html = pendingInsertHtml
+                      setPendingInsertHtml('')
+                      setLayoutPrompt('none')
+                      if (html) editorHandle.current?.insertHtml(html)
+                    }}
+                  >
+                    仅插入大纲标题
+                  </button>
+                  <button
+                    type="button"
+                    className="cw-writer-btn primary"
+                    data-layout-apply
+                    onClick={() => {
+                      setPendingInsertHtml('')
+                      applyOutlineLayout({ closePrompt: true, showFollow: true })
+                    }}
+                  >
+                    按模板 / 大纲排版
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="cw-writer-btn"
+                    data-layout-skip
+                    onClick={() => {
+                      setLayoutPrompt('none')
+                      setTypesetOpen(true)
+                    }}
+                  >
+                    直接进入排版
+                  </button>
+                  <button
+                    type="button"
+                    className="cw-writer-btn primary"
+                    data-layout-apply
+                    onClick={() => {
+                      setTypesetOpen(true)
+                      applyOutlineLayout({ closePrompt: true, showFollow: true })
+                    }}
+                  >
+                    按大纲排版并继续
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {followPrompt !== 'none' && (
+        <div className="cw-writer-modal-backdrop" onClick={() => setFollowPrompt('none')}>
+          <div
+            className="cw-writer-prompt"
+            role="dialog"
+            aria-modal="true"
+            aria-label="大纲跟随正文"
+            data-follow-prompt={followPrompt}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="cw-writer-prompt-head">
+              <strong>
+                {followPrompt === 'after-layout' ? '大纲是否跟随正文？' : '导出完成，大纲是否跟随正文？'}
+              </strong>
+              <button
+                type="button"
+                className="cw-writer-side-close"
+                title="关闭"
+                onClick={() => setFollowPrompt('none')}
+              >
+                ×
+              </button>
+            </div>
+            <p className="cw-writer-prompt-text">
+              {followPrompt === 'after-layout'
+                ? '已按模板区域把大纲写进正文。开启「大纲跟随正文」后，你在正文里新增、修改或删除标题，左侧大纲会自动同步；关闭则只在你手动编辑大纲时变化。'
+                : '文档已导出。开启「大纲跟随正文」后，之后在正文里调整标题，左侧大纲会自动同步。'}
+            </p>
+            <div className="cw-writer-prompt-actions">
+              <button
+                type="button"
+                className="cw-writer-btn"
+                data-follow-skip
+                onClick={() => setFollowPrompt('none')}
+              >
+                暂不跟随
+              </button>
+              <button
+                type="button"
+                className="cw-writer-btn primary"
+                data-follow-enable
+                onClick={() => {
+                  setOutlineFollowPersisted(true)
+                  setFollowPrompt('none')
+                }}
+              >
+                开启大纲跟随
+              </button>
             </div>
           </div>
         </div>

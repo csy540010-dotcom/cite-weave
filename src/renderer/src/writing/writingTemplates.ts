@@ -5,7 +5,11 @@
  * - 不内置大量期刊 / 学校模板，避免体积膨胀与版权素材问题。
  */
 import { sanitizeRichHtml } from '../notes/richText'
-import type { WritingOutlineNode, WritingPaper } from './writingStore'
+import type {
+  WritingOutlineNode,
+  WritingPaper,
+  WritingTemplateSection
+} from './writingStore'
 
 export type WritingTemplate = {
   id: string
@@ -15,6 +19,8 @@ export type WritingTemplate = {
   keywords: string[]
   content: string
   outline: WritingOutlineNode[]
+  /** 模板区域（章节槽位）：选模板后大纲节点会填进对应区域，可自由增删改。 */
+  sections: WritingTemplateSection[]
   createdAt: number
   updatedAt: number
 }
@@ -67,6 +73,39 @@ function makeTemplateId(): string {
   return `tpl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+export function makeTemplateSectionId(): string {
+  return `sec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** 从大纲顶层节点推导模板区域（模板未显式定义区域、或用户点「从大纲重建区域」时使用）。 */
+export function deriveSectionsFromOutline(outline: WritingOutlineNode[]): WritingTemplateSection[] {
+  return (outline || [])
+    .map((node) => node.text.trim())
+    .filter(Boolean)
+    .map((title, index) => ({
+      id: `sec-auto-${index}-${title.slice(0, 8)}`,
+      title
+    }))
+}
+
+function asSections(value: unknown, outline: WritingOutlineNode[]): WritingTemplateSection[] {
+  if (!Array.isArray(value)) return deriveSectionsFromOutline(outline)
+  const out: WritingTemplateSection[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Partial<WritingTemplateSection>
+    const title = asString(item.title, 200).trim()
+    if (!title) continue
+    out.push({
+      id: asString(item.id, 80) || makeTemplateSectionId(),
+      title,
+      ...(asString(item.hint, 400).trim() ? { hint: asString(item.hint, 400).trim() } : {})
+    })
+    if (out.length >= 40) break
+  }
+  return out.length > 0 ? out : deriveSectionsFromOutline(outline)
+}
+
 function sanitizeTemplate(value: unknown): WritingTemplate | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const item = value as Partial<WritingTemplate>
@@ -75,6 +114,7 @@ function sanitizeTemplate(value: unknown): WritingTemplate | null {
   const now = Date.now()
   const createdAt = Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : now
   const updatedAt = Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : createdAt
+  const outline = asOutline(item.outline)
   return {
     id: asString(item.id, 100) || makeTemplateId(),
     name,
@@ -82,7 +122,8 @@ function sanitizeTemplate(value: unknown): WritingTemplate | null {
     affiliation: asString(item.affiliation, 500).trim(),
     keywords: asKeywords(item.keywords),
     content: sanitizeRichHtml(asString(item.content)),
-    outline: asOutline(item.outline),
+    outline,
+    sections: asSections(item.sections, outline),
     createdAt,
     updatedAt
   }
@@ -133,6 +174,7 @@ function builtinTemplate(
     keywords: [],
     content: outlineHtml(outline),
     outline,
+    sections: deriveSectionsFromOutline(outline),
     createdAt: now,
     updatedAt: now
   }
@@ -216,6 +258,15 @@ export function templateFromPaper(
   description = ''
 ): WritingTemplate {
   const now = Date.now()
+  const outline = asOutline(paper.outline || [])
+  const sections =
+    paper.templateSections && paper.templateSections.length > 0
+      ? paper.templateSections.map((section) => ({
+          id: section.id,
+          title: section.title,
+          ...(section.hint ? { hint: section.hint } : {})
+        }))
+      : deriveSectionsFromOutline(outline)
   return {
     id: makeTemplateId(),
     name: name.trim() || '未命名模板',
@@ -223,7 +274,8 @@ export function templateFromPaper(
     affiliation: paper.affiliation || '',
     keywords: [...(paper.keywords ?? [])],
     content: sanitizeRichHtml(paper.content || ''),
-    outline: asOutline(paper.outline || []),
+    outline,
+    sections,
     createdAt: now,
     updatedAt: now
   }
@@ -242,7 +294,8 @@ export function serializeTemplateFile(template: WritingTemplate): string {
         affiliation: template.affiliation,
         keywords: template.keywords,
         content: template.content,
-        outline: template.outline
+        outline: template.outline,
+        sections: template.sections
       }
     },
     null,

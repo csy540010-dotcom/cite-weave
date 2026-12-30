@@ -29,6 +29,7 @@ export function RailIcon({
     | 'notes'
     | 'annotations'
     | 'terms'
+    | 'quicknotes'
 }) {
   const common = {
     width: 20,
@@ -126,6 +127,17 @@ export function RailIcon({
         <path d="M6.7 11.2c2.6-.6 2.9-6 10.3-6" />
         <path d="M6.7 12h10.4" />
         <path d="M6.7 12.8c2.6.6 2.9 6 10.3 6" />
+      </svg>
+    )
+  }
+  if (name === 'quicknotes') {
+    // 随记：便签纸 + 铅笔，表达随手记下想法。
+    return (
+      <svg {...common}>
+        <path d="M5 4.5h9l4 4v11H5z" />
+        <path d="M14 4.5V9h4" />
+        <path d="M8 12.5h6" />
+        <path d="M8 16h4" />
       </svg>
     )
   }

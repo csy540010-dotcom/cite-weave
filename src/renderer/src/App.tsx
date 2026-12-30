@@ -110,6 +110,7 @@ const GeneralBrowserPanel = lazy(() => import('./browser/GeneralBrowserPanel'))
 const DownloadPanel = lazy(() => import('./browser/DownloadPanel'))
 const AiAssistantPanel = lazy(() => import('./ai/AiAssistantPanel'))
 const LiteratureRelationsPage = lazy(() => import('./relations/LiteratureRelationsPage'))
+const QuickNotesPage = lazy(() => import('./notes/QuickNotesPage'))
 const WritingWorkspace = lazy(() => import('./writing/WritingWorkspace'))
 const WritingEditor = lazy(() => import('./writing/WritingEditor'))
 const ExportPage = lazy(() => import('./export/ExportPage'))
@@ -468,7 +469,10 @@ const navGroups = [
   },
   {
     title: '知识整理',
-    items: [{ id: 'relations', label: '关联', icon: 'relations' }]
+    items: [
+      { id: 'relations', label: '关联', icon: 'relations' },
+      { id: 'quicknotes', label: '随记', icon: 'notes' }
+    ]
   },
   {
     title: '学术写作',
@@ -1245,6 +1249,17 @@ function measureMaxDetailWidth(minWidth: number): number {
 
 function App() {
   const [activeItem, setActiveItem] = useState('library')
+  // 随记快捷键兜底（全局快捷键由主进程注册，软件内外均生效；这里保证注册失败时软件内也能唤出）。
+  useEffect(() => {
+    const onQuickNoteKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.altKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault()
+        void window.api.quickNoteOpen({ kind: 'standalone' })
+      }
+    }
+    window.addEventListener('keydown', onQuickNoteKey)
+    return () => window.removeEventListener('keydown', onQuickNoteKey)
+  }, [])
   // 设置页面在右侧主工作区打开；点击其它侧边栏项或齿轮即可切换。
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<
@@ -2420,6 +2435,7 @@ function App() {
     id === 'writing' ||
     id === 'export' ||
     id === 'relations' ||
+    id === 'quicknotes' ||
     id === 'community' ||
     id === 'sync' ||
     id === 'import' ||
@@ -5130,6 +5146,7 @@ function App() {
                     }}
                   />
                 )}
+                {activeItem === 'quicknotes' && <QuickNotesPage />}
                 {activeItem === 'community' && (
                   <CommunityPage
                     onOpenAbleSci={() => window.api.openAbleSci()}

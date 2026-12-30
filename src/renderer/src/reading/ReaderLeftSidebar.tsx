@@ -10,11 +10,19 @@ import type { ReadingSegment } from './readingStats'
 import { RailIcon } from '../browser/browserTools'
 import ReaderNotesWorkspace from './ReaderNotesWorkspace'
 import TerminologyPanel, { type TermDraft } from './TerminologyPanel'
+import QuickNotesPanel from '../notes/QuickNotesPanel'
+import type { QuickNoteContext } from '../../../shared/quickNoteTypes'
 import type { TermEntry, TerminologyMode } from '../../../shared/terminologyTypes'
 import type { ReaderAnnotation, ReaderAnnotationPatch } from './readerAnnotations'
 import AnnotationsPanel, { SideHead } from './ReaderAnnotationsPanel'
 
-export type ReaderLeftTool = 'outline' | 'thumbnails' | 'notes' | 'annotations' | 'terms'
+export type ReaderLeftTool =
+  | 'outline'
+  | 'thumbnails'
+  | 'notes'
+  | 'annotations'
+  | 'terms'
+  | 'quicknotes'
 
 type SidebarDim = { width: number; height: number }
 
@@ -23,7 +31,8 @@ const LEFT_TOOLS: Array<{ id: ReaderLeftTool; label: string; tip: string }> = [
   { id: 'thumbnails', label: '缩略图', tip: '缩略图 · 看页图快速翻页' },
   { id: 'annotations', label: '批注', tip: '批注 · 高亮、下划线与评论' },
   { id: 'notes', label: '思维导图', tip: '思维导图 · 大纲编辑与导图视图' },
-  { id: 'terms', label: '术语集', tip: '术语集 · 统一专业术语译名' }
+  { id: 'terms', label: '术语集', tip: '术语集 · 统一专业术语译名' },
+  { id: 'quicknotes', label: '随记', tip: '随记 · 随手记下想法，可归到当前文献 / 文章或随记库' }
 ]
 
 type ReaderLeftSidebarProps = {
@@ -61,6 +70,8 @@ type ReaderLeftSidebarProps = {
   onAddTerm?: (input: { source: string; target: string }) => Promise<void> | void
   onRemoveTerm?: (id: string) => Promise<void> | void
   onSetTerminologyMode?: (mode: TerminologyMode) => Promise<void> | void
+  /** 当前文献 / 文章上下文：左侧「随记」面板与随记浮窗据此把新随记归到当前文档。 */
+  quickNoteTarget?: QuickNoteContext | null
   onSelectTool: (tool: ReaderLeftTool) => void
   onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void
   /** 非分页文档（如连续单页的文章）下，缩略图面板的空态文案 */
@@ -421,6 +432,7 @@ export default function ReaderLeftSidebar({
   onAddTerm,
   onRemoveTerm,
   onSetTerminologyMode,
+  quickNoteTarget,
   onSelectTool,
   onResizeStart,
   thumbnailsEmptyText,
@@ -507,6 +519,9 @@ export default function ReaderLeftSidebar({
                 onRemove={onRemoveTerm ?? (() => undefined)}
                 onModeChange={onSetTerminologyMode ?? (() => undefined)}
               />
+            )}
+            {tool === 'quicknotes' && (
+              <QuickNotesPanel target={quickNoteTarget} page={page} selectedText={selectedText} />
             )}
           </div>
           <div

@@ -8204,6 +8204,13 @@ export default function PdfReader({
             onAddTerm={addTerm}
             onRemoveTerm={removeTerm}
             onSetTerminologyMode={setTerminologyMode}
+            quickNoteTarget={{
+              kind: 'library',
+              recordId,
+              docKey: docKey ?? `${recordId}:`,
+              title: aiPaper?.title || fileName || '本文',
+              page
+            }}
             onSelectTool={(tool) => {
               // 与右侧边栏一致：再次点击当前栏目收起面板；点另一项切换并展开
               if (leftOpen && leftTool === tool) {

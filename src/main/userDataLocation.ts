@@ -43,6 +43,21 @@ type DataLocationConfig = {
 
 const CONFIG_PATH = join(app.getPath('appData'), 'cite-weave-data-location.json')
 const MIGRATION_MARKER = '.cite-weave-migrating'
+/** Windows / macOS 在文件夹里自动生成的系统文件，不算用户内容。 */
+const SYSTEM_JUNK = new Set(['desktop.ini', 'thumbs.db', '.ds_store', 'icon\r'])
+
+function isSystemJunk(name: string): boolean {
+  return SYSTEM_JUNK.has(name.toLowerCase())
+}
+
+/** 统计目标目录里除系统文件与迁移标记外的条目；用于判断是否为空文件夹。 */
+function countTargetEntries(target: string): { count: number; sample: string[] } {
+  if (!existsSync(target)) return { count: 0, sample: [] }
+  const entries = readdirSync(target).filter(
+    (name) => name !== MIGRATION_MARKER && !isSystemJunk(name)
+  )
+  return { count: entries.length, sample: entries.slice(0, 3) }
+}
 
 /** 必须在任何 getPath('userData') 之前记下默认目录。 */
 export const DEFAULT_USER_DATA_DIR = normalize(app.getPath('userData'))
@@ -178,8 +193,8 @@ function runPendingMigration(config: DataLocationConfig): DataLocationConfig {
       return fail(`无法清理默认目录（${error instanceof Error ? error.message : String(error)}）`)
     }
   } else if (existsSync(target)) {
-    const entries = readdirSync(target)
-    if (entries.length > 0) {
+    const { count } = countTargetEntries(target)
+    if (count > 0) {
       // 只清理我们上次中断时留下的半成品目录（带迁移标记）
       if (existsSync(join(target, MIGRATION_MARKER))) {
         try {
@@ -342,9 +357,12 @@ export function scheduleUserDataMigration(targetInput: string, mode: 'move' | 'r
     throw new Error('新目录不能位于当前用户数据目录内部，也不能包含当前用户数据目录。')
   }
   if (mode !== 'reset' && existsSync(target)) {
-    const entries = readdirSync(target)
-    if (entries.length > 0) {
-      throw new Error('请选择空文件夹（可新建文件夹），以免覆盖已有文件。')
+    const { count, sample } = countTargetEntries(target)
+    if (count > 0) {
+      const preview = sample.length > 0 ? `，例如「${sample.join('」「')}」` : ''
+      throw new Error(
+        `所选文件夹不是空的（已有 ${count} 项${preview}）：${target}。请在该目录下新建一个空文件夹后再选择，以免覆盖已有文件。`
+      )
     }
   }
   const config = readConfig()

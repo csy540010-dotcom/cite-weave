@@ -11,6 +11,7 @@ import type {
   PluginSettingValues
 } from '../shared/pluginTypes'
 import type { AppPathsInfo } from '../shared/appPaths'
+import type { QuickNoteContext } from '../shared/quickNoteTypes'
 import type {
   AgentActionRequest,
   AgentActionResponse,
@@ -983,6 +984,21 @@ const api = {
     accelerator?: string
   ): Promise<{ accelerator: string; registered: boolean; message?: string }> =>
     ipcRenderer.invoke('citation:hotkey', accelerator),
+
+  // ===== 随记（全局快捷键浮窗 + 主界面 / 阅读器侧栏共用） =====
+  quickNoteOpen: (context?: QuickNoteContext): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('quick-note:open', context),
+  quickNoteContext: (): Promise<QuickNoteContext> => ipcRenderer.invoke('quick-note:context'),
+  quickNoteClose: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('quick-note:close'),
+  quickNoteContextChanged: (callback: (context: QuickNoteContext) => void): (() => void) => {
+    const listener = (_event: unknown, context: QuickNoteContext): void => callback(context)
+    ipcRenderer.on('quick-note:context-changed', listener)
+    return () => {
+      ipcRenderer.removeListener('quick-note:context-changed', listener)
+    }
+  },
+  quickNoteHotkeyStatus: (): Promise<{ accelerator: string; registered: boolean; message?: string }> =>
+    ipcRenderer.invoke('quick-note:hotkey-status'),
 
   // ===== 引用宏助手（官方可选插件，只读检测 Word / WPS 里的宏） =====
   citationMacroStatus: (): Promise<CitationMacroStatus> =>

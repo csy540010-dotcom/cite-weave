@@ -10,6 +10,7 @@ import type {
   PluginSettingValues
 } from '../../shared/pluginTypes'
 import type { AppPathsInfo } from '../../shared/appPaths'
+import type { QuickNoteContext } from '../../shared/quickNoteTypes'
 import type {
   AgentActionRequest,
   AgentActionResponse,
@@ -725,6 +726,17 @@ declare global {
         callback: (options: CitationPickerState) => void
       ) => () => void
       citationHotkey: (accelerator?: string) => Promise<{
+        accelerator: string
+        registered: boolean
+        message?: string
+      }>
+
+      // 随记（全局快捷键浮窗 + 主界面 / 阅读器侧栏共用）
+      quickNoteOpen: (context?: QuickNoteContext) => Promise<{ ok: boolean }>
+      quickNoteContext: () => Promise<QuickNoteContext>
+      quickNoteClose: () => Promise<{ ok: boolean }>
+      quickNoteContextChanged: (callback: (context: QuickNoteContext) => void) => () => void
+      quickNoteHotkeyStatus: () => Promise<{
         accelerator: string
         registered: boolean
         message?: string

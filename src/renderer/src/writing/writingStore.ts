@@ -40,6 +40,13 @@ export type WritingOutlineNode = {
   children: WritingOutlineNode[]
 }
 
+/** 模板区域：模板里的一个章节槽位，写作时把大纲节点对应到这些区域里。 */
+export type WritingTemplateSection = {
+  id: string
+  title: string
+  hint?: string
+}
+
 export type WritingPaper = FileManagerRow & {
   id: string
   title: string
@@ -53,6 +60,13 @@ export type WritingPaper = FileManagerRow & {
   content: string
   /** 论文大纲（思维导图同源），保存章节规划。 */
   outline: WritingOutlineNode[]
+  /** 使用的模板（新建时选中的模板，或手动保存的模板名）。 */
+  templateId?: string
+  templateName?: string
+  /** 模板区域（可自由增删改；大纲节点按标题 / 顺序对应到这些区域）。 */
+  templateSections?: WritingTemplateSection[]
+  /** 大纲是否跟随正文标题自动同步。 */
+  outlineFollow?: boolean
   references: WritingReference[]
   /** 当前论文使用的 CSL 引用样式（不填时跟随引用工作台设置）。 */
   citationStyleId?: string
@@ -169,6 +183,24 @@ function sanitizeOutline(value: unknown, depth = 0): WritingOutlineNode[] {
   return out
 }
 
+function sanitizeTemplateSections(value: unknown): WritingTemplateSection[] {
+  if (!Array.isArray(value)) return []
+  const out: WritingTemplateSection[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const item = raw as Partial<WritingTemplateSection>
+    const title = asString(item.title, 200).trim()
+    if (!title) continue
+    out.push({
+      id: asString(item.id, 80) || `sec-${Date.now().toString(36)}-${out.length}`,
+      title,
+      ...(asString(item.hint, 400).trim() ? { hint: asString(item.hint, 400).trim() } : {})
+    })
+    if (out.length >= 40) break
+  }
+  return out
+}
+
 function sanitizePaper(value: unknown): WritingPaper | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Partial<WritingPaper>
@@ -187,6 +219,12 @@ function sanitizePaper(value: unknown): WritingPaper | null {
     keywords: sanitizeKeywords(item.keywords),
     content,
     outline: sanitizeOutline(item.outline),
+    ...(item.templateId ? { templateId: asString(item.templateId, 120) } : {}),
+    ...(item.templateName ? { templateName: asString(item.templateName, 160).trim() } : {}),
+    ...(Array.isArray(item.templateSections)
+      ? { templateSections: sanitizeTemplateSections(item.templateSections) }
+      : {}),
+    ...(item.outlineFollow ? { outlineFollow: true } : {}),
     references: sanitizeReferences(item.references),
     ...(item.citationStyleId
       ? { citationStyleId: asString(item.citationStyleId, 160).trim() }

@@ -1,0 +1,185 @@
+/**
+ * 阅读器左侧栏「随记」面板（文献库 / 文章库内页，位于术语集下方）：
+ * - 快速记录：输入内容直接保存为当前文献 / 文章的随记（没有打开文档上下文时保存到随记库）；
+ * - 也可点「浮窗」唤出全局随记浮窗，自由选择保存位置；
+ * - 列出当前文档的随记与最近随记，可置顶 / 删除（进回收站）。
+ */
+import { useEffect, useMemo, useState } from 'react'
+import type { QuickNoteContext } from '../../../shared/quickNoteTypes'
+import {
+  createQuickNote,
+  loadQuickNotes,
+  quickNoteTargetLabel,
+  subscribeQuickNotes,
+  updateQuickNote,
+  type QuickNote
+} from './quickNotes'
+import './quickNotes.css'
+
+type Props = {
+  target?: QuickNoteContext | null
+  page?: number
+  selectedText?: string
+}
+
+function formatTime(value: number): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+export default function QuickNotesPanel({ target, page, selectedText }: Props) {
+  const [notes, setNotes] = useState<QuickNote[]>(() => loadQuickNotes())
+  const [draft, setDraft] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => subscribeQuickNotes(() => setNotes(loadQuickNotes())), [])
+
+  const activeTarget: QuickNoteContext = useMemo(() => {
+    if (target && target.kind && target.kind !== 'standalone') {
+      return { ...target, ...(page ? { page } : {}) }
+    }
+    return { kind: 'standalone' }
+  }, [target, page])
+
+  const visible = useMemo(() => {
+    const active = notes.filter((note) => !note.trashedAt)
+    if (activeTarget.kind === 'standalone') return active.slice(0, 40)
+    const isDoc = (note: QuickNote): boolean => {
+      if (note.target.kind !== activeTarget.kind) return false
+      if (activeTarget.recordId && note.target.recordId) return note.target.recordId === activeTarget.recordId
+      if (activeTarget.docKey && note.target.docKey) return activeTarget.docKey === note.target.docKey
+      return false
+    }
+    const mine = active.filter(isDoc)
+    const others = active.filter((note) => !isDoc(note)).slice(0, 6)
+    return [...mine, ...others]
+  }, [notes, activeTarget])
+
+  const saveDraft = (): void => {
+    const content = draft.trim()
+    if (!content) {
+      setNotice('先写点什么再保存')
+      return
+    }
+    const saved = createQuickNote({
+      content,
+      target: activeTarget,
+      tags: []
+    })
+    setDraft('')
+    setNotice(`已保存到 ${quickNoteTargetLabel(saved.target)}`)
+    window.setTimeout(() => setNotice(''), 2000)
+  }
+
+  const openPopup = (): void => {
+    void window.api.quickNoteOpen({
+      ...activeTarget,
+      ...(selectedText?.trim() ? { text: selectedText.trim().slice(0, 4000) } : {})
+    })
+  }
+
+  const isDocNote = (note: QuickNote): boolean => {
+    if (activeTarget.kind === 'standalone') return note.target.kind === 'standalone'
+    if (note.target.kind !== activeTarget.kind) return false
+    if (activeTarget.recordId && note.target.recordId) return note.target.recordId === activeTarget.recordId
+    if (activeTarget.docKey && note.target.docKey) return activeTarget.docKey === note.target.docKey
+    return false
+  }
+
+  return (
+    <div className="cw-reader-panel cw-quicknote-panel" data-quicknote-panel>
+      <div className="cw-reader-panel-head">
+        <span className="cw-reader-panel-title">随记</span>
+        <button
+          type="button"
+          className="cw-quicknote-pop-btn"
+          title="打开随记浮窗，可选择保存位置"
+          onClick={openPopup}
+        >
+          浮窗
+        </button>
+      </div>
+      <div className="cw-quicknote-compose">
+        <textarea
+          value={draft}
+          placeholder={
+            activeTarget.kind === 'standalone'
+              ? '随手记一句…（Ctrl+Enter 保存到随记库）'
+              : `记到「${activeTarget.title || '当前文档'}」…（Ctrl+Enter 保存）`
+          }
+          aria-label="新建随记"
+          data-quicknote-input
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault()
+              saveDraft()
+            }
+          }}
+        />
+        <div className="cw-quicknote-compose-foot">
+          <span className="cw-quicknote-compose-hint">{notice || '随记会同步到「知识整理 · 随记」'}</span>
+          <button
+            type="button"
+            className="cw-quicknote-save-btn"
+            data-quicknote-save-inline
+            onClick={saveDraft}
+          >
+            保存
+          </button>
+        </div>
+      </div>
+      <div className="cw-quicknote-list">
+        {visible.length === 0 ? (
+          <p className="cw-quicknote-empty">
+            还没有随记。写一条，或按 Ctrl+Alt+N 在软件外也能随时记下。
+          </p>
+        ) : (
+          visible.map((note) => {
+            const mine = isDocNote(note)
+            return (
+              <article
+                key={note.id}
+                className={`cw-quicknote-item ${mine ? 'is-mine' : ''} ${note.pinned ? 'is-pinned' : ''}`}
+                data-quicknote-id={note.id}
+              >
+                <div className="cw-quicknote-item-head">
+                  <strong className="cw-quicknote-item-title" title={note.title}>
+                    {note.title}
+                  </strong>
+                  <div className="cw-quicknote-item-actions">
+                    <button
+                      type="button"
+                      title={note.pinned ? '取消置顶' : '置顶'}
+                      aria-label={note.pinned ? '取消置顶' : '置顶'}
+                      onClick={() => updateQuickNote(note.id, { pinned: !note.pinned })}
+                    >
+                      {note.pinned ? '★' : '☆'}
+                    </button>
+                    <button
+                      type="button"
+                      title="删除随记（移入回收站）"
+                      aria-label="删除随记"
+                      onClick={() => updateQuickNote(note.id, { trashedAt: Date.now() })}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+                {note.content && note.content !== note.title && (
+                  <p className="cw-quicknote-item-content">{note.content}</p>
+                )}
+                <div className="cw-quicknote-item-meta">
+                  <span>{formatTime(note.updatedAt)}</span>
+                  <span className="cw-quicknote-item-target">{quickNoteTargetLabel(note.target)}</span>
+                </div>
+              </article>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}

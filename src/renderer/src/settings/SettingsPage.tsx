@@ -1563,6 +1563,16 @@ function OcrContent() {
   )
 }
 
+/** 去掉 Electron IPC 包装前缀，只保留主进程给出的中文提示。 */
+function cleanIpcError(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const cleaned = raw
+    .replace(/^Error invoking remote method '[^']+':\s*/i, '')
+    .replace(/^Error:\s*/i, '')
+    .trim()
+  return cleaned || fallback
+}
+
 function PathsContent() {
   const [paths, setPaths] = useState<AppPaths | null>(null)
   const [loading, setLoading] = useState(true)
@@ -1606,7 +1616,7 @@ function PathsContent() {
       await window.api.appSetUserDataDir(dir)
       setDataMessage('正在把用户数据迁移到新目录并重启应用，请稍候…')
     } catch (error) {
-      setDataMessage(error instanceof Error ? error.message : '更改失败')
+      setDataNotice({ type: 'error', message: cleanIpcError(error, '更改数据目录失败') })
       setDataBusy(false)
     }
   }
@@ -1620,7 +1630,7 @@ function PathsContent() {
       await window.api.appResetUserDataDir()
       setDataMessage('正在把用户数据迁回默认目录并重启应用，请稍候…')
     } catch (error) {
-      setDataMessage(error instanceof Error ? error.message : '恢复失败')
+      setDataNotice({ type: 'error', message: cleanIpcError(error, '恢复默认目录失败') })
       setDataBusy(false)
     }
   }
@@ -1710,7 +1720,7 @@ function PathsContent() {
           </div>
         )}
         <div className="settings-paths-hint">
-          更改目录会完整迁移现有数据并自动重启，请选择空文件夹。
+          更改目录会完整迁移现有数据并自动重启；请新建一个空文件夹再选择（不要选已有文件的目录，也不要选当前目录的子目录）。
         </div>
         <div className="settings-ai-inline-actions">
           <button

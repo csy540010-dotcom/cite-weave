@@ -3506,6 +3506,13 @@ export default function ClipEditorFullscreen({
             onAddTerm={addTerm}
             onRemoveTerm={removeTerm}
             onSetTerminologyMode={setTerminologyMode}
+            quickNoteTarget={{
+              kind: 'article',
+              recordId: record.id,
+              docKey: clipDocKey,
+              title: pageTitle || '文章',
+              ...(clipOutline.length > 0 ? { page: outlineIndex + 1 } : {})
+            }}
             onSelectTool={(tool) => {
               if (leftOpen && leftTool === tool) {
                 setLeftOpen(false)

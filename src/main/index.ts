@@ -89,6 +89,11 @@ import {
   registerCitationHotkey,
   registerCitationPickerHandlers
 } from './citation/citationPicker'
+import {
+  closeQuickNoteWindow,
+  registerQuickNoteHandlers,
+  registerQuickNoteHotkey
+} from './quickNotes'
 import { extractDocxText, extractPptxText } from './ai/documentText'
 import {
   confirmCnkiVerified,
@@ -671,6 +676,7 @@ app.whenReady().then(() => {
   registerPdf2zhHandlers()
   registerCitationHandlers()
   registerCitationPickerHandlers()
+  registerQuickNoteHandlers()
   registerAgentBridgeHandlers()
   registerAgentHandlers()
 
@@ -694,6 +700,14 @@ app.whenReady().then(() => {
     console.log(`[citation] 文档内选文献快捷键：${hotkey.accelerator}`)
   } else {
     console.warn(`[citation] 快捷键注册失败：${hotkey.message ?? '未知原因'}`)
+  }
+
+  // 随记：全局快捷键（软件内外均可唤出置顶随记浮窗）。
+  const quickNoteHotkey = registerQuickNoteHotkey()
+  if (quickNoteHotkey.registered) {
+    console.log(`[quick-note] 随记快捷键：${quickNoteHotkey.accelerator}`)
+  } else {
+    console.warn(`[quick-note] 快捷键注册失败：${quickNoteHotkey.message ?? '未知原因'}`)
   }
 
   // 引用宏助手（官方可选插件）：启用后自动感知 Word / WPS 的开关与宏安装变化。
@@ -752,6 +766,11 @@ app.on('before-quit', () => {
   }
   try {
     closeCitationPicker()
+  } catch {
+    /* ignore */
+  }
+  try {
+    closeQuickNoteWindow()
   } catch {
     /* ignore */
   }

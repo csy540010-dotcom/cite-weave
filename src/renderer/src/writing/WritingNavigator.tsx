@@ -310,8 +310,8 @@ export default function WritingNavigator({
       flash('大纲节点没有文字')
       return
     }
+    // 由编辑器弹出「按模板排版 / 仅插入大纲标题」确认框，这里不再提前提示成功
     onWriteOutline(html)
-    flash('已把大纲写成正文标题')
   }
 
   if (collapsed) {
@@ -454,7 +454,7 @@ export default function WritingNavigator({
                 按大纲填写
               </button>
             )}
-            <button type="button" className="cw-writer-nav-btn" data-outline-action="write" title="把大纲作为标题插入正文末尾" onClick={writeOutline}>
+            <button type="button" className="cw-writer-nav-btn" data-outline-action="write" title="把大纲写进正文：可选按模板排版，或只插入大纲标题" onClick={writeOutline}>
               写入正文
             </button>
           </div>

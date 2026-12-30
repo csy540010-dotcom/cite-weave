@@ -2409,3 +2409,499 @@ button.cw-writer-chip {
   color: #8e89a1;
   font-size: 13px;
 }
+
+/* ---------- 写作编辑器顶栏重构（更清爽的文档信息 + 分组操作） ---------- */
+
+.cw-writer-topbar {
+  justify-content: space-between;
+  gap: 16px;
+  height: 54px;
+  padding: 0 16px;
+  border-bottom: 1px solid #ebe9f2;
+  background: #ffffff;
+  box-shadow: 0 1px 0 rgba(40, 32, 80, 0.02);
+}
+.cw-writer-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cw-writer-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+.cw-writer-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #77728a;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.cw-writer-icon-btn:hover {
+  background: #f4f2fa;
+  color: #3c3a4a;
+}
+.cw-writer-icon-btn.is-active {
+  background: #f1ecfc;
+  color: #6d4fd0;
+}
+.cw-writer-doc-block {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  margin-left: 4px;
+}
+.cw-writer-doc-block .cw-writer-doc-name {
+  max-width: 320px;
+  line-height: 1.25;
+}
+.cw-writer-doc-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #8e89a1;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.cw-writer-meta-dot {
+  flex: 0 0 auto;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #cfcbdc;
+}
+.cw-writer-template-badge {
+  max-width: 160px;
+  padding: 1px 7px;
+  overflow: hidden;
+  border: 1px solid #e3d9f7;
+  border-radius: 999px;
+  background: #f4f0fe;
+  color: #6549c4;
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+}
+.cw-writer-topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #eceaf4;
+  border-radius: 9px;
+  background: #f6f5fa;
+}
+.cw-writer-topbar-right .cw-writer-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.cw-writer-topbar-group .cw-writer-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #54506a;
+  font-size: 12px;
+  font-weight: 500;
+}
+.cw-writer-topbar-group .cw-writer-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.75);
+  color: #3c3a4a;
+}
+.cw-writer-topbar-group .cw-writer-btn.is-active {
+  border-color: #e2d8f6;
+  background: #ffffff;
+  color: #5b45a8;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(60, 42, 120, 0.08);
+}
+.cw-writer-topbar-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: #e6e3ef;
+}
+.cw-writer-topbar-right .cw-writer-export-btn {
+  border-color: #d9cdf3;
+  background: #f4f0fe;
+  color: #5b45a8;
+  font-weight: 600;
+}
+.cw-writer-topbar-right .cw-writer-export-btn:hover:not(:disabled) {
+  border-color: #bfaee9;
+  background: #ebe4fc;
+  color: #4c38a0;
+}
+.cw-writer-topbar-right .cw-writer-done {
+  padding: 0 16px;
+  border-color: #6d4fd0;
+  background: #6d4fd0;
+  color: #ffffff;
+  font-weight: 600;
+}
+.cw-writer-topbar-right .cw-writer-done:hover:not(:disabled) {
+  border-color: #5d41bd;
+  background: #5d41bd;
+  color: #ffffff;
+}
+
+/* ---------- 模板区域侧面板 ---------- */
+
+.cw-writer-template-panel {
+  flex: 0 0 356px;
+  width: 356px;
+  gap: 10px;
+  padding: 14px 14px 12px;
+  overflow: hidden;
+}
+.cw-writer-tpl-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.cw-writer-tpl-name-row label {
+  flex: 0 0 auto;
+  color: #8e89a1;
+  font-size: 11px;
+}
+.cw-writer-tpl-name-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid #e2deee;
+  border-radius: 8px;
+  background: #fbfaff;
+  color: #33303c;
+  font-size: 12px;
+  outline: none;
+}
+.cw-writer-tpl-name-row input:focus {
+  border-color: #9d91c7;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(124, 92, 214, 0.14);
+}
+.cw-writer-tpl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.cw-writer-tpl-chip {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #e4e0ef;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5c5870;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.cw-writer-tpl-chip:hover {
+  border-color: #cbbfe9;
+  background: #faf8ff;
+  color: #5b45a8;
+}
+.cw-writer-tpl-chip.is-active {
+  border-color: #c9b8ee;
+  background: #f1ecfc;
+  color: #5b45a8;
+  font-weight: 600;
+}
+.cw-writer-hidden-file {
+  display: none;
+}
+.cw-writer-tpl-follow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid #eeeaf7;
+  border-radius: 9px;
+  background: #faf9fd;
+  color: #6b6680;
+  font-size: 11.5px;
+}
+.cw-writer-tpl-switch {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #e2deee;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #8e89a1;
+  font-size: 10.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+.cw-writer-tpl-switch.is-on {
+  border-color: #b9e2c8;
+  background: #eaf7ef;
+  color: #2f8a55;
+  font-weight: 600;
+}
+.cw-writer-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+.cw-writer-tpl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid #ece9f5;
+  border-radius: 10px;
+  background: #ffffff;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.cw-writer-tpl-card:hover {
+  border-color: #d7cff0;
+  box-shadow: 0 2px 8px rgba(76, 58, 140, 0.06);
+}
+.cw-writer-tpl-card.is-matched {
+  border-left: 3px solid #9b84dc;
+  padding-left: 8px;
+}
+.cw-writer-tpl-card.is-empty {
+  border-style: dashed;
+  background: #fbfaff;
+}
+.cw-writer-tpl-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cw-writer-tpl-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f1ecfc;
+  color: #6d4fd0;
+  font-size: 10px;
+  font-weight: 700;
+}
+.cw-writer-tpl-title-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: #2f2d3a;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cw-writer-tpl-title-btn:hover {
+  color: #6d4fd0;
+}
+.cw-writer-tpl-title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid #d9d4e8;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2f2d3a;
+  font-size: 12px;
+  outline: none;
+}
+.cw-writer-tpl-title-input:focus {
+  border-color: #9c82d8;
+  box-shadow: 0 0 0 2px rgba(124, 92, 214, 0.12);
+}
+.cw-writer-tpl-card-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.cw-writer-tpl-op {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #8e89a1;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.cw-writer-tpl-op:hover:not(:disabled) {
+  background: #f3f1f9;
+  color: #4c4960;
+}
+.cw-writer-tpl-op.is-danger:hover:not(:disabled) {
+  background: #fdecec;
+  color: #c94a4a;
+}
+.cw-writer-tpl-op:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cw-writer-tpl-hint-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px dashed #dcd6ea;
+  border-radius: 6px;
+  background: #fbfaff;
+  color: #5c5870;
+  font-size: 11px;
+  outline: none;
+  box-sizing: border-box;
+}
+.cw-writer-tpl-hint-input:focus {
+  border-style: solid;
+  border-color: #9c82d8;
+  background: #ffffff;
+}
+.cw-writer-tpl-hint {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #faf9fd;
+  color: #7c7790;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.cw-writer-tpl-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cw-writer-tpl-outline {
+  min-width: 0;
+  overflow: hidden;
+  color: #7c7790;
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cw-writer-tpl-outline.is-empty {
+  color: #b0a9c0;
+}
+.cw-writer-tpl-body-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f5f4fa;
+  color: #9a96a8;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.cw-writer-tpl-body-tag.has-body {
+  background: #eaf7ef;
+  color: #2f8a55;
+}
+.cw-writer-tpl-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding-top: 8px;
+  border-top: 1px solid #f0eef5;
+}
+.cw-writer-tpl-add {
+  height: 30px;
+  border: 1px dashed #cfc5e8;
+  border-radius: 8px;
+  background: #fbfaff;
+  color: #6d4fd0;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.cw-writer-tpl-add:hover {
+  background: #f4f0fe;
+}
+.cw-writer-tpl-apply {
+  width: 100%;
+  height: 34px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* ---------- 排版确认 / 大纲跟随询问弹窗 ---------- */
+
+.cw-writer-prompt {
+  width: min(440px, 92vw);
+  overflow: hidden;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 20px 54px rgba(20, 20, 40, 0.24);
+}
+.cw-writer-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 8px;
+}
+.cw-writer-prompt-head strong {
+  color: #2f2d3a;
+  font-size: 14px;
+  font-weight: 650;
+}
+.cw-writer-prompt-text {
+  margin: 0;
+  padding: 0 16px 16px;
+  color: #6b6680;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+.cw-writer-prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 16px 16px;
+}
+.cw-writer-prompt-actions .cw-writer-btn {
+  height: 32px;
+  padding: 0 14px;
+}
