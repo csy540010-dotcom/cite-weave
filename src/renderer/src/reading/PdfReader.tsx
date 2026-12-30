@@ -99,7 +99,6 @@ import {
   type AnnotationTranslation,
   type ReaderAnnotation
 } from './readerAnnotations'
-import TextAnnotationTools from './TextAnnotationTools'
 import AnnotationColorWheel from './AnnotationColorWheel'
 import ReaderTranslatePanel from './ReaderTranslatePanel'
 import ReaderBilingualPage from './ReaderBilingualPage'
@@ -3420,7 +3419,7 @@ function ReaderPage({
                       <span
                         className="cw-reader-annotation-end cw-reader-annotation-end-start"
                         data-highlight-end="start"
-                        title="左右拖动调整起点"
+                        title="拖动调整起点：左右改字符，上下跨行"
                         style={{
                           left: `${((endFirst.x - frameBox.x) / Math.max(0.0001, frameBox.w)) * 100}%`,
                           top: `${((endFirst.y - frameBox.y) / Math.max(0.0001, frameBox.h)) * 100}%`,
@@ -3432,7 +3431,7 @@ function ReaderPage({
                       <span
                         className="cw-reader-annotation-end cw-reader-annotation-end-end"
                         data-highlight-end="end"
-                        title="左右拖动调整终点"
+                        title="拖动调整终点：左右改字符，上下跨行"
                         style={{
                           left: `${
                             ((endLast.x + endLast.w - frameBox.x) /
@@ -3963,8 +3962,8 @@ export default function PdfReader({
     translationBox.height,
     popupScale
   ])
-  /** 顶栏「更多」菜单：收纳沉浸阅读 / 分栏 / 截图问 AI 等次要入口。 */
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  /** 顶栏「自由写」下拉：收纳 PDF 直写与悬浮白板。 */
+  const [writeMenuOpen, setWriteMenuOpen] = useState(false)
   /** 划词 / 截图「问 AI」浮框：与翻译弹层互相独立，先输入、提交后原地展开答案。 */
   const [quickAsk, setQuickAsk] = useState<{
     token: number
@@ -4324,16 +4323,16 @@ export default function PdfReader({
     closeAnnotationPopup()
   }, [closeAnnotationPopup])
 
-  // 顶栏「更多」菜单：点击菜单外区域收起。
+  // 顶栏「自由写」下拉：点击菜单外区域收起。
   useEffect(() => {
-    if (!moreMenuOpen) return
+    if (!writeMenuOpen) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null
-      if (!target?.closest('.cw-reader-more-wrap')) setMoreMenuOpen(false)
+      if (!target?.closest('.cw-reader-freewrite-wrap')) setWriteMenuOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [moreMenuOpen])
+  }, [writeMenuOpen])
 
   /** 拖动划词翻译浮框右下角：自由调节宽度与高度（按当前弹层缩放换算），松手后记住尺寸。 */
   const startTranslationResize = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -7110,13 +7109,11 @@ export default function PdfReader({
         const code = event.code
         if (code === 'KeyL') {
           event.preventDefault()
-          setMoreMenuOpen(false)
           cycleSplit()
           return
         }
         if (code === 'KeyA') {
           event.preventDefault()
-          setMoreMenuOpen(false)
           if (!shotBusy && !shotOverlay) {
             if (shotArmed) setShotArmed(false)
             else {
@@ -7129,13 +7126,11 @@ export default function PdfReader({
         }
         if (code === 'KeyW') {
           event.preventDefault()
-          setMoreMenuOpen(false)
           enterPdfWrite()
           return
         }
         if (code === 'KeyB') {
           event.preventDefault()
-          setMoreMenuOpen(false)
           openWhiteboard()
           return
         }
@@ -7916,14 +7911,14 @@ export default function PdfReader({
 
           <span className="cw-reader-toolbar-sep" aria-hidden="true" />
 
-          {/* 批注工具（参考 Zotero）：选色 + 高亮 / 下划线 / 文本 / 注释 */}
+          {/* 批注工具：仅文本 / 区域（高亮 / 下划线 / 注释在选中文字后的浮动工具条里，顶栏不重复） */}
           <div className="cw-reader-pill cw-reader-annotools" aria-label="批注工具">
-            <TextAnnotationTools annotationColor={annotationColor} setAnnotationColor={setAnnotationColor}
-              selectionInfo={!!selectionInfo} handleCreateAnnotation={handleCreateAnnotation} />
             <button
               type="button"
               data-annotation-action="text"
-              className={textToolActive ? 'active' : ''}
+              className={`cw-tool-icon ${textToolActive ? 'active' : ''}`}
+              aria-label="文本批注"
+              aria-pressed={textToolActive}
               title="文本批注：点击页面任意位置放置文本"
               onClick={() => {
                 setTextToolActive((value) => !value)
@@ -7931,30 +7926,22 @@ export default function PdfReader({
                 setSelectionPopupOpen(false)
               }}
             >
-              文本
-            </button>
-            <button
-              type="button"
-              data-annotation-action="note"
-              disabled={!selectionInfo}
-              title="为选中的文字添加注释"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => handleCreateAnnotation('note')}
-            >
-              注释
+              <UiIcon name="text" size={16} />
             </button>
             <button
               type="button"
               data-annotation-action="area"
-              className={areaToolActive ? 'active' : ''}
-              title="区域：在页面上拖拽框选一块区域并添加评论"
+              className={`cw-tool-icon ${areaToolActive ? 'active' : ''}`}
+              aria-label="区域批注"
+              aria-pressed={areaToolActive}
+              title="区域批注：在页面上拖拽框选一块区域并添加评论"
               onClick={() => {
                 setAreaToolActive((value) => !value)
                 setTextToolActive(false)
                 closeAnnotationPopup()
               }}
             >
-              区域
+              <UiIcon name="area" size={16} />
             </button>
           </div>
 
@@ -8024,123 +8011,88 @@ export default function PdfReader({
 
           <span className="cw-reader-toolbar-sep" aria-hidden="true" />
 
-          {/* 次要入口统一收进「更多」：沉浸阅读 / 分栏 / 截图问 AI / 自由写（PDF / 白板），并标注快捷键 */}
-          <div className="cw-reader-more-wrap">
+          {/* 阅读入口：沉浸 / 分栏 / 截图问 AI 为图形按钮，自由写为铅笔图标下拉；快捷键随悬停提示显示 */}
+          <div className="cw-reader-quick" role="group" aria-label="阅读与自由写">
             <button
               type="button"
-              className={`cw-reader-btn cw-reader-more-btn ${moreMenuOpen ? 'active' : ''} ${splitMode !== 'none' || fullWriteActive || whiteboardOpen ? 'has-split' : ''}`}
-              data-action="more"
-              aria-haspopup="menu"
-              aria-expanded={moreMenuOpen}
-              onClick={() => setMoreMenuOpen((value) => !value)}
-              title="更多：沉浸阅读 / 分栏 / 截图问 AI / 自由写（Alt+L 分栏，Alt+A 截图，Alt+W PDF 直写，Alt+B 白板）"
+              data-action="immersive"
+              className="cw-reader-icon-tool"
+              aria-label="沉浸阅读"
+              title="沉浸阅读（Enter）"
+              onClick={() => setImmersive(true)}
             >
-              更多
-              <span className="cw-reader-freewrite-caret" aria-hidden="true" />
+              <UiIcon name="expand" size={16} />
             </button>
-            {moreMenuOpen && (
-              <div className="cw-reader-more-menu" role="menu" aria-label="更多阅读入口">
-                <div className="cw-reader-more-section">视图</div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-action="immersive"
-                  onClick={() => {
-                    setMoreMenuOpen(false)
-                    setImmersive(true)
-                  }}
-                >
-                  <span className="cw-reader-more-label">沉浸阅读</span>
-                  <span className="cw-reader-more-keys">
-                    <kbd>Enter</kbd>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-action="split"
-                  aria-pressed={splitMode !== 'none'}
-                  className={splitMode !== 'none' ? 'is-active' : ''}
-                  title="分栏：关闭 / 左右分栏 / 上下分栏（Alt+L 切换）"
-                  onClick={cycleSplit}
-                >
-                  <span className="cw-reader-more-label">
-                    分栏
-                    {splitMode !== 'none' && (
-                      <span className="cw-reader-more-state">
-                        {splitMode === 'lr' ? '左右' : '上下'}
-                      </span>
-                    )}
-                  </span>
-                  <span className="cw-reader-more-keys">
-                    <kbd>Alt</kbd>
-                    <kbd>L</kbd>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-action="screenshot-ai"
-                  aria-pressed={shotArmed}
-                  className={shotArmed ? 'is-active' : ''}
-                  disabled={shotBusy || Boolean(shotOverlay)}
-                  title="截图问 AI：浮出剪刀按钮，点一下即可框选当前窗口并直接发给 AI（Alt+A）"
-                  onClick={(event) => {
-                    setMoreMenuOpen(false)
-                    handleShotArmClick(event)
-                  }}
-                >
-                  <span className="cw-reader-more-label">截图问 AI</span>
-                  <span className="cw-reader-more-keys">
-                    <kbd>Alt</kbd>
-                    <kbd>A</kbd>
-                  </span>
-                </button>
-                <div className="cw-reader-more-section">自由写</div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-freewrite-mode="pdf"
-                  className={fullWriteActive ? 'is-active' : ''}
-                  aria-pressed={fullWriteActive}
-                  title="在 PDF 页面上直接书写（Alt+W）"
-                  onClick={() => {
-                    setMoreMenuOpen(false)
-                    enterPdfWrite()
-                  }}
-                >
-                  <span className="cw-reader-more-label">
-                    PDF 直写
-                    {fullWriteActive && <span className="cw-reader-more-state">进行中</span>}
-                  </span>
-                  <span className="cw-reader-more-keys">
-                    <kbd>Alt</kbd>
-                    <kbd>W</kbd>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-freewrite-mode="whiteboard"
-                  className={whiteboardOpen ? 'is-active' : ''}
-                  aria-pressed={whiteboardOpen}
-                  title="悬浮无限纸，不遮挡 PDF（Alt+B）"
-                  onClick={() => {
-                    setMoreMenuOpen(false)
-                    openWhiteboard()
-                  }}
-                >
-                  <span className="cw-reader-more-label">
-                    悬浮白板
-                    {whiteboardOpen && <span className="cw-reader-more-state">已打开</span>}
-                  </span>
-                  <span className="cw-reader-more-keys">
-                    <kbd>Alt</kbd>
-                    <kbd>B</kbd>
-                  </span>
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              data-action="split"
+              aria-pressed={splitMode !== 'none'}
+              aria-label="分栏"
+              className={`cw-reader-icon-tool ${splitMode !== 'none' ? 'active' : ''}`}
+              title={`分栏：关闭 / 左右 / 上下（Alt+L）${splitMode === 'lr' ? ' · 当前：左右' : splitMode === 'tb' ? ' · 当前：上下' : ''}`}
+              onClick={cycleSplit}
+            >
+              <UiIcon name="columns" size={16} />
+            </button>
+            <button
+              type="button"
+              data-action="screenshot-ai"
+              aria-pressed={shotArmed}
+              aria-label="截图问 AI"
+              className={`cw-reader-icon-tool ${shotArmed ? 'active' : ''}`}
+              disabled={shotBusy || Boolean(shotOverlay)}
+              title="截图问 AI：浮出剪刀按钮，点一下即可框选当前窗口并直接发给 AI（Alt+A）"
+              onClick={(event) => handleShotArmClick(event)}
+            >
+              <UiIcon name="scissors" size={16} />
+            </button>
+            <div className="cw-reader-freewrite-wrap">
+              <button
+                type="button"
+                data-action="freewrite-menu"
+                aria-haspopup="menu"
+                aria-expanded={writeMenuOpen}
+                aria-label="自由写"
+                className={`cw-reader-icon-tool cw-reader-freewrite-toggle ${fullWriteActive || whiteboardOpen ? 'active' : ''}`}
+                title="自由写：PDF 直写（Alt+W）/ 悬浮白板（Alt+B）"
+                onClick={() => setWriteMenuOpen((value) => !value)}
+              >
+                <UiIcon name="edit" size={16} />
+                <span className="cw-reader-freewrite-caret" aria-hidden="true" />
+              </button>
+              {writeMenuOpen && (
+                <div className="cw-reader-freewrite-menu" role="menu" aria-label="自由写">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-freewrite-mode="pdf"
+                    className={fullWriteActive ? 'is-active' : ''}
+                    title="在 PDF 页面上直接书写（Alt+W）"
+                    onClick={() => {
+                      setWriteMenuOpen(false)
+                      enterPdfWrite()
+                    }}
+                  >
+                    <strong>PDF 直写{fullWriteActive ? ' · 进行中' : ''}</strong>
+                    <span>在页面上直接书写</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-freewrite-mode="whiteboard"
+                    className={whiteboardOpen ? 'is-active' : ''}
+                    title="悬浮无限纸，不遮挡 PDF（Alt+B）"
+                    onClick={() => {
+                      setWriteMenuOpen(false)
+                      openWhiteboard()
+                    }}
+                  >
+                    <strong>悬浮白板{whiteboardOpen ? ' · 已打开' : ''}</strong>
+                    <span>悬浮无限纸，不遮挡 PDF</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="cw-reader-search">
@@ -8486,16 +8438,12 @@ export default function PdfReader({
                     type="button"
                     className={`cw-reader-color-dot ${active ? 'active' : ''}`}
                     style={{ background: color.value }}
-                    title={active ? '取消已选颜色（再点一次重新选择）' : `用${color.label}高亮选中文字`}
-                    aria-label={active ? '取消已选颜色' : `用${color.label}高亮选中文字`}
+                    title={`用${color.label}高亮选中文字`}
+                    aria-label={`用${color.label}高亮选中文字`}
                     aria-pressed={active}
                     data-color={color.id}
                     onClick={() => {
-                      // 回环：再点一次已选中的颜色即取消选色，不创建高亮
-                      if (active) {
-                        setAnnotationColor('')
-                        return
-                      }
+                      // 点色点即用该颜色高亮，不需要再点一次确认
                       setAnnotationColor(color.value)
                       handleCreateAnnotation('highlight', color.value)
                     }}

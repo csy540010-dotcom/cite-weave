@@ -2162,7 +2162,7 @@
   background: #3f7cf5;
   box-shadow: 0 0 0 1.5px #ffffff, 0 1px 5px rgba(20, 40, 80, 0.32);
   box-sizing: border-box;
-  cursor: ew-resize;
+  cursor: move;
   pointer-events: auto;
   touch-action: none;
   transform: translateX(-50%);
@@ -2173,7 +2173,7 @@
 }
 
 .cw-reader-annotation-end:active {
-  cursor: ew-resize;
+  cursor: move;
 }
 
 /* 拖动高亮手柄时让文本层接收命中，避免选中框 / 链接热区挡住字符定位 */
@@ -6026,6 +6026,56 @@
   color: #5b3fa8;
 }
 
+/* 顶栏阅读入口：沉浸 / 分栏 / 截图问 AI 与自由写下拉统一为方形图形按钮，快捷键只在悬停提示里 */
+.cw-reader-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.cw-reader-icon-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #e4e4ec;
+  border-radius: 9px;
+  background: #f6f6fa;
+  color: #4b4b57;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.cw-reader-icon-tool.cw-reader-freewrite-toggle {
+  width: auto;
+  padding: 0 6px 0 7px;
+}
+.cw-reader-icon-tool:hover:not(:disabled) {
+  background: #ececf4;
+  border-color: #dcdce8;
+}
+.cw-reader-icon-tool.active {
+  background: #efe9fb;
+  border-color: #c3b2eb;
+  color: #5b3fa8;
+}
+.cw-reader-icon-tool:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cw-reader-freewrite-menu button.is-active {
+  background: #f3f0fb;
+}
+/* 批注工具里的文本 / 区域图形按钮 */
+.cw-reader-pill > button.cw-tool-icon {
+  min-width: 28px;
+  padding: 0;
+}
+
 .cw-reader-more-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -6322,7 +6372,7 @@
   color: #234bb3;
 }
 
-/* 原地 AI 浮框（长条输入 → 原地展开答案） */
+/* 原地 AI 浮框（长条输入 → 原地展开答案）：卡片本体 + 卡片外的操作按钮行 */
 .cw-reader-quickask {
   position: fixed;
   z-index: 63;
@@ -6331,13 +6381,22 @@
   flex-direction: column;
   width: 340px;
   max-width: calc(100vw - 16px);
+  color: #27272a;
+  font-size: 12px;
+}
+
+.cw-quickask-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
   padding: 8px 10px 10px;
   border: 1px solid #d9d9e2;
   border-radius: 12px;
   background: #ffffff;
   box-shadow: 0 12px 32px rgba(20, 20, 40, 0.24);
-  color: #27272a;
-  font-size: 12px;
 }
 
 /* 手动调过高度后：输入条随浮框变高，答案区占满剩余空间 */
@@ -6823,9 +6882,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 7px;
-  border-top: 1px solid #eeeef3;
+  margin-top: 6px;
+  padding: 0 4px;
   color: #9a9aa8;
   font-size: 10px;
 }

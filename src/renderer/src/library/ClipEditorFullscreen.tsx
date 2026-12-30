@@ -1,6 +1,6 @@
 /**
  * 文章 / 视频笔记的全屏阅读页（外壳与布局与文献库 PDF 阅读器一致）：
- * - 顶栏：标签栏（文章库 + 当前文章标签）与工具条（缩放、宽度/整页、批注、更多、搜索、阅读计时；与文献 PDF 阅读器同款），编辑态显示「退出编辑」；
+ * - 顶栏：标签栏（文章库 + 当前文章标签）与工具条（缩放、宽度/整页、原文解读切换、批注、阅读入口、搜索、阅读计时；与文献 PDF 阅读器同款），编辑态显示「退出编辑」；
  * - 左侧栏：直接复用 PDF 阅读器的左侧栏组件（目录 / 缩略图 / 批注 / 思维导图 / 术语集），默认收起只留图标条；
  * - 中间：AI 生成的内容（标题、元信息与理解性整理），像 PDF 纸页一样单栏阅读与缩放；
  * - 右侧栏：与 PDF 阅读器同款右侧栏——「信息」（来源、作者、链接与字数）、内置浏览器、AI 助手与官方插件入口；
@@ -26,7 +26,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent
 } from 'react'
-import TextAnnotationTools from '../reading/TextAnnotationTools'
+import { UiIcon } from '../components/UiIcon'
 import AnnotationColorWheel from '../reading/AnnotationColorWheel'
 import ReaderFreeWrite from '../reading/ReaderFreeWrite'
 import { ScreenshotOverlay, ScreenshotScissors, type ShotCrop } from '../reading/ScreenshotTools'
@@ -841,6 +841,8 @@ export default function ClipEditorFullscreen({
   const [selCommentOpen, setSelCommentOpen] = useState(false)
   const [selComment, setSelComment] = useState('')
   /** 文本批注（与 PDF 阅读器同款）：工具激活后点击纸页任意位置放置；editingTextId 为正在原位编辑的文本框。 */
+  /** 顶栏「自由写」下拉：收纳纸页直写与悬浮白板。 */
+  const [freeWriteMenuOpen, setFreeWriteMenuOpen] = useState(false)
   const [textToolActive, setTextToolActive] = useState(false)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
   const [textColorPop, setTextColorPop] = useState<{
@@ -849,7 +851,6 @@ export default function ClipEditorFullscreen({
     top: number
   } | null>(null)
   // ---------- 自由写（与 PDF 阅读器一致：纸页直接书写 + 悬浮白板） ----------
-  const [freeWriteMenuOpen, setFreeWriteMenuOpen] = useState(false)
   const [freeWriteActive, setFreeWriteActive] = useState(false)
   const [whiteboardOpen, setWhiteboardOpen] = useState(false)
   const [freeWriteColor, setFreeWriteColor] = useState(FREE_WRITE_COLORS[0])
@@ -1056,7 +1057,6 @@ export default function ClipEditorFullscreen({
     setEditingTextId(null)
     setTextColorPop(null)
     setFreeWriteActive(false)
-    setFreeWriteMenuOpen(false)
     setFreeDraft(null)
     setFreeMarquee(null)
     setSelectedFreeStrokeIds([])
@@ -2390,6 +2390,17 @@ export default function ClipEditorFullscreen({
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
   }, [textColorPop])
 
+  // 顶栏「自由写」下拉：点击菜单外区域收起。
+  useEffect(() => {
+    if (!freeWriteMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target?.closest('.cw-reader-freewrite-wrap')) setFreeWriteMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [freeWriteMenuOpen])
+
   /**
    * 拖动高亮 / 下划线两端手柄（与 PDF 阅读器一致）：
    * 按指针所在字符位置重算起止点，支持跨行、跨段扩展 / 收缩；拖动期间实时预览，松手后落盘。
@@ -2518,7 +2529,6 @@ export default function ClipEditorFullscreen({
 
   const exitFreeWrite = () => {
     setFreeWriteActive(false)
-    setFreeWriteMenuOpen(false)
     setFreeDraft(null)
     setFreeMarquee(null)
     setSelectedFreeStrokeIds([])
@@ -2527,7 +2537,6 @@ export default function ClipEditorFullscreen({
   exitFreeWriteRef.current = exitFreeWrite
 
   const enterFreeWrite = () => {
-    setFreeWriteMenuOpen(false)
     setTextToolActive(false)
     setAreaToolActive(false)
     setAreaComment(null)
@@ -2545,7 +2554,6 @@ export default function ClipEditorFullscreen({
   }
 
   const openWhiteboard = () => {
-    setFreeWriteMenuOpen(false)
     setFreeWriteActive(false)
     setFreeDraft(null)
     setFreeMarquee(null)
@@ -3251,26 +3259,11 @@ export default function ClipEditorFullscreen({
           {mode === 'view' && (
             <div className="cw-reader-pill cw-reader-annotools" aria-label="批注工具"
               onMouseDown={event => event.preventDefault()}>
-              <TextAnnotationTools
-                annotationColor={activeMark?.color ?? selColor}
-                setAnnotationColor={value => {
-                  setSelColor(value || DEFAULT_ANNOTATION_COLOR)
-                  if (activeMark) updateClipAnnotation(activeMark.id, { color: value || DEFAULT_ANNOTATION_COLOR })
-                }}
-                selectionInfo={!!selectionBar || !!activeMark}
-                handleCreateAnnotation={(kind, colorOverride) => {
-                  if (activeMark) {
-                    updateClipAnnotation(activeMark.id, {
-                      ...(kind ? { kind } : {}),
-                      ...(colorOverride ? { color: colorOverride } : {})
-                    })
-                  } else createClipAnnotation(kind, undefined, colorOverride)
-                }}
-              />
               <button
                 type="button"
                 data-annotation-action="text"
-                className={textToolActive ? 'active' : ''}
+                className={`cw-tool-icon ${textToolActive ? 'active' : ''}`}
+                aria-label="文本批注"
                 aria-pressed={textToolActive}
                 title="文本批注：点击纸页任意位置放置文本"
                 onClick={() => {
@@ -3281,14 +3274,15 @@ export default function ClipEditorFullscreen({
                   setTextColorPop(null)
                 }}
               >
-                文本
+                <UiIcon name="text" size={16} />
               </button>
               <button
                 type="button"
                 data-annotation-action="area"
-                className={areaToolActive ? 'active' : ''}
+                className={`cw-tool-icon ${areaToolActive ? 'active' : ''}`}
+                aria-label="区域批注"
                 aria-pressed={areaToolActive}
-                title="区域：在纸页上拖拽框选一块区域并添加评论"
+                title="区域批注：在纸页上拖拽框选一块区域并添加评论"
                 onClick={() => {
                   setAreaToolActive((value) => !value)
                   setAreaComment(null)
@@ -3298,103 +3292,95 @@ export default function ClipEditorFullscreen({
                   setSelectionBar(null)
                 }}
               >
-                区域
+                <UiIcon name="area" size={16} />
               </button>
-              <button type="button" disabled={!activeMark && !selectionBar} onClick={() => {
-                if (activeMark) { setLeftTool('annotations'); setLeftOpen(true) }
-                else setSelCommentOpen(true)
-              }}>批注</button>
-              {activeMark && <button type="button" onClick={() => deleteClipAnnotation(activeMark.id)}>删除标注</button>}
             </div>
           )}
 
           {mode === 'view' && <span className="cw-reader-toolbar-sep" aria-hidden="true" />}
 
           {mode === 'view' && (
-            <div className="cw-reader-more-wrap">
+            <div className="cw-reader-quick" role="group" aria-label="阅读与自由写">
               <button
                 type="button"
-                className={`cw-reader-btn cw-reader-more-btn ${freeWriteMenuOpen ? 'active' : ''} ${splitMode !== 'none' || freeWriteActive || whiteboardOpen ? 'has-split' : ''}`}
-                data-action="more"
-                aria-haspopup="menu"
-                aria-expanded={freeWriteMenuOpen}
-                onClick={() => setFreeWriteMenuOpen((value) => !value)}
-                title="更多：沉浸阅读 / 分栏 / 截图问 AI / 自由写（文章 / 白板）"
+                data-action="immersive"
+                className="cw-reader-icon-tool"
+                aria-label="沉浸阅读"
+                title="沉浸阅读（Enter）"
+                onClick={() => setImmersive(true)}
               >
-                更多
-                <span className="cw-reader-freewrite-caret" aria-hidden="true" />
+                <UiIcon name="expand" size={16} />
               </button>
-              {freeWriteMenuOpen && (
-                <div className="cw-reader-more-menu" role="menu" aria-label="更多阅读入口">
-                  <div className="cw-reader-more-section">视图</div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-action="immersive"
-                    onClick={() => {
-                      setFreeWriteMenuOpen(false)
-                      setImmersive(true)
-                    }}
-                  >
-                    <span className="cw-reader-more-label">沉浸阅读</span>
-                    <span className="cw-reader-more-keys"><kbd>Enter</kbd></span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-action="split"
-                    className={splitMode !== 'none' ? 'is-active' : ''}
-                    onClick={() => { setFreeWriteMenuOpen(false); cycleSplit() }}
-                  >
-                    <span className="cw-reader-more-label">
-                      分栏
-                      {splitMode !== 'none' && <span className="cw-reader-more-state">{splitMode === 'lr' ? '左右' : '上下'}</span>}
-                    </span>
-                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>L</kbd></span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-action="screenshot-ai"
-                    className={shotArmed ? 'is-active' : ''}
-                    disabled={shotBusy || Boolean(shotOverlay)}
-                    onClick={(event) => {
-                      setFreeWriteMenuOpen(false)
-                      handleShotArmClick(event)
-                    }}
-                  >
-                    <span className="cw-reader-more-label">截图问 AI</span>
-                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>A</kbd></span>
-                  </button>
-                  <div className="cw-reader-more-section">自由写</div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-freewrite-mode="page"
-                    className={freeWriteActive ? 'is-active' : ''}
-                    onClick={enterFreeWrite}
-                  >
-                    <span className="cw-reader-more-label">
-                      在文章纸页上直接书写
-                      {freeWriteActive && <span className="cw-reader-more-state">进行中</span>}
-                    </span>
-                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>W</kbd></span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-freewrite-mode="whiteboard"
-                    className={whiteboardOpen ? 'is-active' : ''}
-                    onClick={openWhiteboard}
-                  >
-                    <span className="cw-reader-more-label">
-                      悬浮无限纸，不遮挡文章
-                      {whiteboardOpen && <span className="cw-reader-more-state">已打开</span>}
-                    </span>
-                    <span className="cw-reader-more-keys"><kbd>Alt</kbd><kbd>B</kbd></span>
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                data-action="split"
+                aria-pressed={splitMode !== 'none'}
+                aria-label="分栏"
+                className={`cw-reader-icon-tool ${splitMode !== 'none' ? 'active' : ''}`}
+                title={`分栏：关闭 / 左右 / 上下（Alt+L）${splitMode === 'lr' ? ' · 当前：左右' : splitMode === 'tb' ? ' · 当前：上下' : ''}`}
+                onClick={cycleSplit}
+              >
+                <UiIcon name="columns" size={16} />
+              </button>
+              <button
+                type="button"
+                data-action="screenshot-ai"
+                aria-pressed={shotArmed}
+                aria-label="截图问 AI"
+                className={`cw-reader-icon-tool ${shotArmed ? 'active' : ''}`}
+                disabled={shotBusy || Boolean(shotOverlay)}
+                title="截图问 AI：浮出剪刀按钮，点一下即可框选当前窗口并直接发给 AI（Alt+A）"
+                onClick={(event) => handleShotArmClick(event)}
+              >
+                <UiIcon name="scissors" size={16} />
+              </button>
+              <div className="cw-reader-freewrite-wrap">
+                <button
+                  type="button"
+                  data-action="freewrite-menu"
+                  aria-haspopup="menu"
+                  aria-expanded={freeWriteMenuOpen}
+                  aria-label="自由写"
+                  className={`cw-reader-icon-tool cw-reader-freewrite-toggle ${freeWriteActive || whiteboardOpen ? 'active' : ''}`}
+                  title="自由写：纸页直写（Alt+W）/ 悬浮白板（Alt+B）"
+                  onClick={() => setFreeWriteMenuOpen((value) => !value)}
+                >
+                  <UiIcon name="edit" size={16} />
+                  <span className="cw-reader-freewrite-caret" aria-hidden="true" />
+                </button>
+                {freeWriteMenuOpen && (
+                  <div className="cw-reader-freewrite-menu" role="menu" aria-label="自由写">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-freewrite-mode="page"
+                      className={freeWriteActive ? 'is-active' : ''}
+                      title="在文章纸页上直接书写（Alt+W）"
+                      onClick={() => {
+                        setFreeWriteMenuOpen(false)
+                        enterFreeWrite()
+                      }}
+                    >
+                      <strong>纸页直写{freeWriteActive ? ' · 进行中' : ''}</strong>
+                      <span>在文章纸页上直接书写</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-freewrite-mode="whiteboard"
+                      className={whiteboardOpen ? 'is-active' : ''}
+                      title="悬浮无限纸，不遮挡文章（Alt+B）"
+                      onClick={() => {
+                        setFreeWriteMenuOpen(false)
+                        openWhiteboard()
+                      }}
+                    >
+                      <strong>悬浮白板{whiteboardOpen ? ' · 已打开' : ''}</strong>
+                      <span>悬浮无限纸，不遮挡文章</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -3751,7 +3737,7 @@ export default function ClipEditorFullscreen({
                                 <span
                                   className="cw-clip-anno-end cw-clip-anno-end-start"
                                   data-highlight-end="start"
-                                  title="左右拖动调整起点，上下拖动跨行缩短 / 恢复"
+                                  title="拖动调整起点：左右改字符，上下跨行"
                                   style={{
                                     left: markHandles.start.left,
                                     top: markHandles.start.top,
@@ -3764,7 +3750,7 @@ export default function ClipEditorFullscreen({
                                 <span
                                   className="cw-clip-anno-end cw-clip-anno-end-end"
                                   data-highlight-end="end"
-                                  title="左右拖动调整终点，上下拖动跨行缩短 / 恢复"
+                                  title="拖动调整终点：左右改字符，上下跨行"
                                   style={{
                                     left: markHandles.end.left,
                                     top: markHandles.end.top,
@@ -3782,7 +3768,7 @@ export default function ClipEditorFullscreen({
                                 role="toolbar"
                                 aria-label="选中的批注工具"
                                 data-mark-tools={activeMark.id}
-                                style={{ left: markFloat.left, top: markFloat.top }}
+                                style={{ left: markFloat.left, top: markFloat.top, zoom: 1 / (zoom || 1) }}
                                 onMouseDown={(event) => event.preventDefault()}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={(event) => event.stopPropagation()}
@@ -4500,17 +4486,11 @@ export default function ClipEditorFullscreen({
                       className={`cw-reader-color-dot cw-clip-sel-color ${active ? 'active' : ''}`}
                       data-color={color.id}
                       style={{ background: color.value }}
-                      title={
-                        active ? '取消已选颜色（再点一次重新选择）' : `用${color.label}高亮选中文字`
-                      }
-                      aria-label={active ? '取消已选颜色' : `用${color.label}高亮选中文字`}
+                      title={`用${color.label}高亮选中文字`}
+                      aria-label={`用${color.label}高亮选中文字`}
                       aria-pressed={active}
                       onClick={() => {
-                        // 与 PDF 阅读器一致：点色点即用该颜色高亮；再点当前色点取消选色
-                        if (active) {
-                          setSelColor('')
-                          return
-                        }
+                        // 点色点即用该颜色高亮，不需要再点一次确认
                         setSelColor(color.value)
                         createClipAnnotation('highlight', '', color.value)
                       }}

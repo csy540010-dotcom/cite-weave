@@ -18,6 +18,10 @@ export type UiIconName =
   | 'reset'
   | 'note-plus'
   | 'chat'
+  | 'text'
+  | 'area'
+  | 'columns'
+  | 'scissors'
 
 export function UiIcon({
   name,
@@ -139,6 +143,41 @@ export function UiIcon({
         <path d="M14 4v4h4" />
         <path d="M8.5 13h5" />
         <path d="M11 10.5v5" />
+      </svg>
+    )
+  }
+  if (name === 'text') {
+    return (
+      <svg {...common}>
+        <path d="M5 6.5h14" />
+        <path d="M12 6.5v12" />
+        <path d="M9 18.5h6" />
+      </svg>
+    )
+  }
+  if (name === 'area') {
+    return (
+      <svg {...common}>
+        <path d="M6 3.5v13a1 1 0 0 0 1 1h13" />
+        <path d="M3.5 6h13a1 1 0 0 1 1 1v13" />
+      </svg>
+    )
+  }
+  if (name === 'columns') {
+    return (
+      <svg {...common}>
+        <rect x="4" y="5" width="16" height="14" rx="2" />
+        <path d="M12 5v14" />
+      </svg>
+    )
+  }
+  if (name === 'scissors') {
+    return (
+      <svg {...common}>
+        <circle cx="6.5" cy="7" r="2.3" />
+        <circle cx="6.5" cy="17" r="2.3" />
+        <path d="M8.6 8.2L20 14" />
+        <path d="M8.6 15.8L20 10" />
       </svg>
     )
   }

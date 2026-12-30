@@ -2163,7 +2163,7 @@
 .cw-clip-summary-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -2940,7 +2940,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1px;
+  gap: 2px;
   max-width: calc(100vw - 16px);
   padding: 4px 6px;
   background: #ffffff;
@@ -3057,7 +3057,7 @@
   background: #3f7cf5;
   box-shadow: 0 0 0 1.5px #ffffff, 0 1px 5px rgba(20, 40, 80, 0.32);
   box-sizing: border-box;
-  cursor: ew-resize;
+  cursor: move;
   pointer-events: auto;
   touch-action: none;
   transform: translateX(-50%);
@@ -3076,6 +3076,10 @@
 .cw-clip-paper-inner.is-dragging-highlight .cw-clip-anno-end {
   pointer-events: none;
 }
+/* 拖动手柄时浮条不拦截命中，否则向上拖会被浮条挡住、无法跨到上一行 */
+.cw-clip-paper-inner.is-dragging-highlight .cw-clip-mark-tools {
+  pointer-events: none;
+}
 
 /* 选中高亮 / 下划线后浮在批注上方的工具条（与 PDF 阅读器划词浮条同款：白底圆角 + 全部色点 + 色轮 + 删除） */
 .cw-clip-mark-tools {
@@ -3083,7 +3087,7 @@
   z-index: 14;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   padding: 4px 6px;
   border: 1px solid #d9d9e2;
   border-radius: 8px;

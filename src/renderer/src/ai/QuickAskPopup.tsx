@@ -305,6 +305,7 @@ export default function QuickAskPopup({
       style={rootStyle}
       onMouseDown={(event) => event.stopPropagation()}
     >
+      <div className="cw-quickask-card">
       <div
         className="cw-quickask-head cw-reader-popup-drag"
         title="按住拖动浮框"
@@ -393,8 +394,7 @@ export default function QuickAskPopup({
           <div className="cw-quickask-tip">Enter 发送 · Shift+Enter 换行 · Esc 关闭</div>
         </>
       ) : (
-        <>
-          <div ref={answerRef} className="cw-quickask-answer" aria-live="polite">
+        <div ref={answerRef} className="cw-quickask-answer" aria-live="polite">
             {answer.trim() ? (
               <div className="cw-quickask-markdown">
                 <Markdown
@@ -422,6 +422,20 @@ export default function QuickAskPopup({
               <div className="cw-quickask-error">{error || '生成失败，请稍后在右侧 AI 栏重试'}</div>
             )}
           </div>
+      )}
+        {mode === 'answer' && (
+          <div
+            className="cw-quickask-resize"
+            data-dir="se"
+            role="presentation"
+            onPointerDown={startResize('se')}
+            onDoubleClick={resetSize}
+            title="拖动调整大小（双击恢复默认）"
+          />
+        )}
+      </div>
+
+      {mode === 'answer' && (
           <div className="cw-quickask-foot">
             <span className="cw-quickask-sync" title="同一条问答已写入右侧 AI 对话，可继续追问或使用工具">
               已同步到右侧 AI 栏
@@ -450,18 +464,15 @@ export default function QuickAskPopup({
               )}
             </span>
           </div>
-        </>
       )}
 
-      {RESIZE_DIRS.map((dir) => (
+      {RESIZE_DIRS.filter((dir) => dir !== 'se').map((dir) => (
         <div
           key={dir}
           className="cw-quickask-resize"
           data-dir={dir}
           role="presentation"
           onPointerDown={startResize(dir)}
-          onDoubleClick={dir === 'se' ? resetSize : undefined}
-          title={dir === 'se' ? '拖动调整大小（双击恢复默认）' : undefined}
         />
       ))}
     </div>
