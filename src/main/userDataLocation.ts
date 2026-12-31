@@ -59,6 +59,22 @@ function countTargetEntries(target: string): { count: number; sample: string[] }
   return { count: entries.length, sample: entries.slice(0, 3) }
 }
 
+/**
+ * 历史默认用户数据目录：旧版产品名为小写 cite-weave，数据存放在 %APPDATA%/cite-weave。
+ * 安装包显示名已改为 CiteWeave（可执行文件 CiteWeave.exe、安装目录也可能换成新名字），
+ * 但覆盖安装 / 手动升级后必须继续读写同一数据目录，否则已有文献、PDF 附件、设置、
+ * 随记、翻译缓存等会“看起来丢失”。因此安装版启动时强制把默认 userData 固定回历史目录；
+ * 用户自定义的数据目录仍由下方配置（%APPDATA%/cite-weave-data-location.json）覆盖。
+ * 仅对安装版生效：开发模式（未打包）保留 Electron 默认目录，避免与已安装版争抢数据目录。
+ */
+const LEGACY_DEFAULT_USER_DATA_DIR = normalize(join(app.getPath('appData'), 'cite-weave'))
+if (
+  app.isPackaged &&
+  normalize(app.getPath('userData')).toLowerCase() !== LEGACY_DEFAULT_USER_DATA_DIR.toLowerCase()
+) {
+  app.setPath('userData', LEGACY_DEFAULT_USER_DATA_DIR)
+}
+
 /** 必须在任何 getPath('userData') 之前记下默认目录。 */
 export const DEFAULT_USER_DATA_DIR = normalize(app.getPath('userData'))
 

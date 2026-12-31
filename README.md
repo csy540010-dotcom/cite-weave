@@ -41,9 +41,10 @@
 - `cite-weave-1.0.0-setup.exe`（标准版，约 346 MB；安装后约占 1.2 GB 磁盘空间，含 PDF 全文翻译运行时）
 - `cite-weave-1.0.0-setup-lite.exe`（精简版，约 188 MB；不含 PDF 全文翻译运行时，其余功能一致）
 - 系统要求：Windows 10 / 11 x64
-- 向导式安装，可自行选择安装路径（默认安装到当前用户目录，无需管理员权限）
-- SHA-256（v1.0.0 标准版）：`ba953d3f005c76835c9d094cebcd3bfd5037d104a19985d87d23311a6572c9ce`
-- SHA-256（v1.0.0 精简版）：`fe9621277d8bc09ff1343ee95531213ef538a8cb83bcff8a7e6a7349753734c7`
+- 向导式安装，可自行选择安装路径（默认安装到当前用户目录，无需管理员权限）；应用名为 **CiteWeave**（可执行文件 `CiteWeave.exe`）
+- 覆盖安装或升级新版本不会丢失数据：用户数据固定沿用 `%APPDATA%\cite-weave`（自定义数据目录记录在 `%APPDATA%\cite-weave-data-location.json`），已有文献库、PDF 附件、设置、随记、翻译缓存均保留
+- SHA-256（v1.0.0 标准版）：`f790a932aba8727dbe2a69adfbe970325231df61390365f11360460a234a7a8a`
+- SHA-256（v1.0.0 精简版）：`bd356f20afde8ec1bcb91a05ddecc98d984c1a0587cb8060a602eb27737bd4b5`
 - 国内下载较慢时，可使用第三方 GitHub 加速代理（非本项目维护，请下载后核对上面的 SHA-256）：
   - <https://gh-proxy.com/https://github.com/csy540010-dotcom/cite-weave/releases/download/v1.0.0/cite-weave-1.0.0-setup.exe>
   - <https://ghproxy.net/https://github.com/csy540010-dotcom/cite-weave/releases/download/v1.0.0/cite-weave-1.0.0-setup.exe>

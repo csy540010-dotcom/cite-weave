@@ -1,6 +1,6 @@
 # 精简版安装包：不含内置 pdf2zh（Python）全文翻译运行时，体积更小；其余功能与标准版一致。
 appId: com.citeweave.app
-productName: cite-weave
+productName: CiteWeave
 # 只保留界面实际使用的语言包（Electron 默认带 50 多个 locale，约 50 MB）
 electronLanguages:
   - zh-CN
@@ -57,7 +57,7 @@ asarUnpack:
   - resources/poppler/**
   - node_modules/@napi-rs/canvas/**
 win:
-  executableName: cite-weave
+  executableName: CiteWeave
 # Microsoft Store MSIX 提交用配置：身份值来自 Partner Center「产品标识」。
 # 只有显式执行 `--win appx` 时才会生成 MSIX，不影响常规 NSIS 安装包与默认 win 目标。
 appx:
