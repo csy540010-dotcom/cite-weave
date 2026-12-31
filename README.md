@@ -44,8 +44,8 @@
 - 向导式安装，可自行选择安装路径（默认安装到当前用户目录，无需管理员权限）；应用名为 **CiteWeave**（可执行文件 `CiteWeave.exe`）
 - 覆盖安装或升级新版本不会丢失数据：用户数据固定沿用 `%APPDATA%\cite-weave`（自定义数据目录记录在 `%APPDATA%\cite-weave-data-location.json`），已有文献库、PDF 附件、设置、随记、翻译缓存均保留
 - 应用内更新：打开「设置 → 关于」点「检查更新」，发现新版本后会自动匹配标准版 / 精简版安装包下载并静默覆盖安装，安装完成后自动重启；已有数据全部保留
-- SHA-256（v1.0.0 标准版）：`f790a932aba8727dbe2a69adfbe970325231df61390365f11360460a234a7a8a`
-- SHA-256（v1.0.0 精简版）：`bd356f20afde8ec1bcb91a05ddecc98d984c1a0587cb8060a602eb27737bd4b5`
+- SHA-256（v1.0.0 标准版）：`6c83a1fab062e0e6384b57ace628d5ab51edaf769a54b46d66d726319f482b12`
+- SHA-256（v1.0.0 精简版）：`cfca78b0fdbac7878ffbeca355a42ec8a006461eaedaf6ca0ebb63b0d37ac87f`
 - 国内下载较慢时，可使用第三方 GitHub 加速代理（非本项目维护，请下载后核对上面的 SHA-256）：
   - <https://gh-proxy.com/https://github.com/csy540010-dotcom/cite-weave/releases/download/v1.0.0/cite-weave-1.0.0-setup.exe>
   - <https://ghproxy.net/https://github.com/csy540010-dotcom/cite-weave/releases/download/v1.0.0/cite-weave-1.0.0-setup.exe>
