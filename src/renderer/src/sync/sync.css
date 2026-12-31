@@ -19,8 +19,14 @@
 }
 
 .sync-side {
-  flex: 0 0 260px;
+  flex: 0 0 300px;
   align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sync-side-card {
   border: 1px solid #ececec;
   border-radius: 8px;
   background: #ffffff;
@@ -38,6 +44,13 @@
 .sync-card .settings-ai-label {
   align-self: center;
   padding-top: 0;
+}
+
+.sync-field-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #9a9a9a;
 }
 
 .sync-actions {
@@ -154,7 +167,7 @@
 
 /* 坚果云说明块：官网链接 + 与 Zotero 相同的 WebDAV 填写说明 */
 .sync-nutstore {
-  margin: 4px 0 12px;
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid #e3eaf5;
   border-radius: 8px;
@@ -162,6 +175,19 @@
   color: #4a5568;
   font-size: 12px;
   line-height: 1.7;
+}
+
+.sync-nutstore p {
+  margin: 0;
+}
+
+.sync-nutstore code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #e9f0fb;
+  color: #2b56a8;
+  font-size: 11px;
+  word-break: break-all;
 }
 
 .sync-nutstore-head {

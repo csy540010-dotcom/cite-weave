@@ -186,35 +186,6 @@ export default function SyncPage() {
                 </select>
               </div>
             </div>
-            {config.provider === 'nutstore' && (
-              <div className="sync-nutstore">
-                <div className="sync-nutstore-head">
-                  <strong>坚果云 WebDAV</strong>
-                  <a
-                    href={NUTSTORE_SITE}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      void window.api.openExternalUrl?.(NUTSTORE_SITE)
-                    }}
-                  >
-                    坚果云官网 ↗
-                  </a>
-                  <a
-                    href={NUTSTORE_APP_PASSWORD_HELP}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      void window.api.openExternalUrl?.(NUTSTORE_APP_PASSWORD_HELP)
-                    }}
-                  >
-                    如何获取应用密码 ↗
-                  </a>
-                </div>
-                <p>
-                  填写方式与 Zotero 的 WebDAV 文件同步相同：服务地址填 <code>{NUTSTORE_URL}</code>，用户名填坚果云登录邮箱，
-                  密码填在坚果云「账户信息 → 安全选项 → 第三方应用管理」中生成的应用密码。
-                </p>
-              </div>
-            )}
             <div className="settings-ai-row">
               <div className="settings-ai-label">服务地址（URL）</div>
               <div className="settings-ai-control">
@@ -260,6 +231,9 @@ export default function SyncPage() {
                   placeholder="CiteWeave"
                   onChange={(event) => update({ remoteDir: event.target.value })}
                 />
+                <div className="sync-field-hint">
+                  坚果云网盘里的文件夹名，同步文件会上传到这里（不存在会自动创建）；不是本地路径，留空默认 CiteWeave。
+                </div>
               </div>
             </div>
             <div className="settings-ai-row">
@@ -296,19 +270,50 @@ export default function SyncPage() {
         </div>
 
         <aside className="sync-side">
-          <div className="settings-ai-card-title">
-            <strong>同步状态</strong>
+          <div className="sync-side-card">
+            <div className="settings-ai-card-title">
+              <strong>同步状态</strong>
+            </div>
+            <div className="sync-status-list">
+              {statusRows.map(([label, value]) => (
+                <div className="sync-status-row" key={label}>
+                  <span>{label}</span>
+                  <b>{value}</b>
+                </div>
+              ))}
+            </div>
+            {status?.lastError && <div className="sync-notice error">{status.lastError}</div>}
+            <div className="sync-hint">坚果云密码请填写应用密码 · 配置仅本地保存 · 同步内容不含 AI 密钥</div>
           </div>
-          <div className="sync-status-list">
-            {statusRows.map(([label, value]) => (
-              <div className="sync-status-row" key={label}>
-                <span>{label}</span>
-                <b>{value}</b>
+          {config.provider === 'nutstore' && (
+            <div className="sync-nutstore">
+              <div className="sync-nutstore-head">
+                <strong>坚果云 WebDAV</strong>
+                <a
+                  href={NUTSTORE_SITE}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    void window.api.openExternalUrl?.(NUTSTORE_SITE)
+                  }}
+                >
+                  坚果云官网 ↗
+                </a>
+                <a
+                  href={NUTSTORE_APP_PASSWORD_HELP}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    void window.api.openExternalUrl?.(NUTSTORE_APP_PASSWORD_HELP)
+                  }}
+                >
+                  如何获取应用密码 ↗
+                </a>
               </div>
-            ))}
-          </div>
-          {status?.lastError && <div className="sync-notice error">{status.lastError}</div>}
-          <div className="sync-hint">坚果云密码请填写应用密码 · 配置仅本地保存 · 同步内容不含 AI 密钥</div>
+              <p>
+                填写方式与 Zotero 的 WebDAV 文件同步相同：服务地址填 <code>{NUTSTORE_URL}</code>，用户名填坚果云登录邮箱，
+                密码填在坚果云「账户信息 → 安全选项 → 第三方应用管理」中生成的应用密码。
+              </p>
+            </div>
+          )}
         </aside>
       </div>
     </div>
