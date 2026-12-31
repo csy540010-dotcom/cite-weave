@@ -142,7 +142,6 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
   const [outline, setOutline] = useState<WritingOutlineNode[]>(paper.outline ?? [])
   const [references, setReferences] = useState<WritingReference[]>(paper.references)
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
-  const [navCollapsed, setNavCollapsed] = useState(false)
   // 模板区域（可自由增删改；新建论文时来自所选模板，老论文从大纲推导）
   const [templateName, setTemplateName] = useState(paper.templateName || '当前模板')
   const [templateSections, setTemplateSections] = useState<WritingTemplateSection[]>(() => {
@@ -944,19 +943,6 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
           <div className="cw-writer-topbar-left">
             <button
               type="button"
-              className={`cw-writer-icon-btn ${navCollapsed ? '' : 'is-active'}`}
-              data-writer-action="nav-toggle"
-              title={navCollapsed ? '展开侧边栏（目录 / 大纲 / 思维导图）' : '收起侧边栏（目录 / 大纲 / 思维导图）'}
-              aria-label="切换写作侧边栏"
-              onClick={() => setNavCollapsed((value) => !value)}
-            >
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M9 4v16M12 9h6M12 13h6" />
-              </svg>
-            </button>
-            <button
-              type="button"
               className="cw-writer-icon-btn cw-writer-back"
               data-writer-action="close"
               title="返回论文列表"
@@ -1064,9 +1050,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
             title={title}
             content={content}
             outline={outline}
-            collapsed={navCollapsed}
             onChangeOutline={updateOutline}
-            onToggleCollapse={() => setNavCollapsed((value) => !value)}
             onWriteOutline={writeOutlineToBody}
             onCompose={openTypesetStudio}
           />
@@ -1078,6 +1062,7 @@ export default function WritingEditor({ paper, libraryRecords, onChange, onClose
                 data-writer-title
                 type="text"
                 value={title}
+                placeholder="点击输入论文标题（命名这篇论文）"
                 aria-label="论文标题"
                 onChange={(event) => fieldSetters.title(event.target.value)}
               />

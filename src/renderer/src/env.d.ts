@@ -469,6 +469,16 @@ declare global {
       appSetUserDataDir: (dir: string) => Promise<{ ok: boolean; restarting: boolean }>
       appResetUserDataDir: () => Promise<{ ok: boolean; restarting: boolean }>
 
+      // 应用内更新（设置 → 关于 → 检查更新）
+      appUpdateVersion: () => Promise<{ version: string; isLite: boolean; packaged: boolean }>
+      appUpdateCheck: () => Promise<import('../../shared/updateTypes').AppUpdateCheckResult>
+      appUpdateDownload: () => Promise<import('../../shared/updateTypes').AppUpdateDownloadResult>
+      appUpdateInstall: () => Promise<{ ok: boolean; error?: string }>
+      appUpdateOpenRelease: () => Promise<{ ok: boolean }>
+      onAppUpdateProgress: (
+        listener: (progress: import('../../shared/updateTypes').AppUpdateProgress) => void
+      ) => () => void
+
       // AI助手（阅读器内论文对话，主进程流式转发）
       aiChatStart: (payload: AiChatStartPayload) => Promise<{ started: boolean }>
       aiChatAbort: (requestId: string) => Promise<{ ok: boolean }>

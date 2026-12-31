@@ -52,6 +52,7 @@ import { registerAblesciBrowserHandlers, getAblesciBrowser } from './community/a
 import { registerGeneralBrowserHandlers } from './community/generalBrowser'
 import { registerPluginHandlers } from './plugins/pluginManager'
 import { registerAppPathHandlers } from './appPaths'
+import { registerAppUpdateHandlers } from './updater'
 import { registerSyncHandlers } from './sync/webdavSyncService'
 import { registerCommunityPoolHandlers } from './community/communityPool'
 import { registerCommunityGithubHandlers } from './community/communityGithub'
@@ -658,6 +659,7 @@ app.whenReady().then(() => {
   registerGeneralBrowserHandlers()
   registerPluginHandlers()
   registerAppPathHandlers()
+  registerAppUpdateHandlers()
   registerSyncHandlers()
   registerCommunityPoolHandlers()
   registerCommunityGithubHandlers()

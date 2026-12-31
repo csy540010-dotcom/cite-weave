@@ -3072,3 +3072,51 @@ button.cw-writer-chip {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 写作详情嵌入全局右侧边栏（与文献库 / 文章库共用 detail-slot 宽度拖拽与对齐） */
+.detail-slot .cw-writer-detail {
+  position: static;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: none;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  border-left: 0;
+  box-shadow: none;
+  background: #ffffff;
+}
+
+/* 详情标题改为可直接重命名 */
+.cw-writer-detail-title-input {
+  width: 100%;
+  margin: 0 0 0 -5px;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #2a2738;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.5;
+  outline: none;
+}
+
+.cw-writer-detail-title-input:hover {
+  border-color: #e7e2f4;
+  background: #faf9fe;
+}
+
+.cw-writer-detail-title-input:focus {
+  border-color: #b7a4ea;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(124, 92, 214, 0.12);
+}
+
+.cw-writer-detail-title-input::placeholder {
+  color: #9d98b0;
+  font-weight: 500;
+}

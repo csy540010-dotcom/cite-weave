@@ -2410,3 +2410,100 @@ html.cw-quicknote-window #root {
     grid-template-columns: minmax(160px, 1fr) 72px 92px;
   }
 }
+
+
+/* 随记内页：标签以“添加”方式维护（胶囊 + 添加按钮） */
+.cw-wnotes-editor-meta .cw-wnotes-tags-field {
+  flex: 1;
+  min-width: 260px;
+}
+
+.cw-wnotes-tag-editor {
+  min-height: 30px;
+  padding: 3px 6px;
+  border: 1px solid #e2e6f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.cw-wnotes-tag-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cw-wnotes-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 4px 0 9px;
+  border-radius: 999px;
+  background: #eef1ff;
+  color: #4b4f9e;
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.cw-wnotes-tag-text {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cw-wnotes-tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #7a7fb5;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cw-wnotes-tag-remove:hover {
+  background: #dfe3fb;
+  color: #3a3d82;
+}
+
+.cw-wnotes-tag-input {
+  flex: 1;
+  min-width: 120px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #33384d;
+  font-size: 12px;
+}
+
+.cw-wnotes-tag-add {
+  height: 22px;
+  padding: 0 9px;
+  border: 1px dashed #c3c9e8;
+  border-radius: 999px;
+  background: #f7f8ff;
+  color: #4b4f9e;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cw-wnotes-tag-add:hover:not(:disabled) {
+  border-color: #9aa2e0;
+  background: #eef1ff;
+}
+
+.cw-wnotes-tag-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -5,7 +5,6 @@
  * - 点击条目或新建后进入普通笔记式内页：文本笔记写正文，待办清单为可勾选清单；自动保存并同步到浮窗 / 阅读器侧栏。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { QuickNoteTarget } from '../../../shared/quickNoteTypes'
 import { LIBRARY_ROWS_MIME } from '../library/LibraryView'
 import RichTextEditor from './RichTextEditor'
 import { htmlToMarkdown, markdownOrTextToHtml } from './richText'
@@ -26,76 +25,22 @@ import './quickNotes.css'
 
 type SortKey = 'updatedAt' | 'createdAt' | 'title'
 type TypeFilter = 'all' | 'text' | 'todo'
-type TargetOption = { value: string; label: string; target: QuickNoteTarget }
 type Draft = {
   kind: QuickNoteKind
   title: string
   content: string
   todoItems: QuickTodoItem[]
   tags: string[]
+  /** 随记库内的分类文件夹（与左侧文件管理栏一致，根目录为空数组）。 */
+  collections: string[]
 }
 
 const DRAFT_ID = '__draft__'
-
-type RawRecord = {
-  id?: string
-  name?: string
-  isClip?: boolean
-  identifierKind?: string
-  isArticleMoved?: boolean
-  metadata?: { title?: string }
-}
 
 type Props = {
   workspace: QuickNotesWorkspaceApi
   leftSidebarCollapsed?: boolean
   onToggleLeftSidebar?: () => void
-}
-
-function readRecords(key: string): RawRecord[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(parsed) ? (parsed as RawRecord[]) : []
-  } catch {
-    return []
-  }
-}
-
-function recordTitle(record: RawRecord): string {
-  return (record.metadata?.title || record.name || '未命名').trim()
-}
-
-function buildTargetOptions(): TargetOption[] {
-  const options: TargetOption[] = [
-    { value: 'standalone', label: '随记库（独立随记）', target: { kind: 'standalone' } }
-  ]
-  const library = readRecords('citeweave-recent-imports').filter(
-    (record) => record.id && !(record.isClip || record.identifierKind === 'clip' || record.isArticleMoved)
-  )
-  const articles = readRecords('citeweave-article-records').filter((record) => record.id)
-  for (const record of library.slice(0, 200)) {
-    const title = recordTitle(record)
-    options.push({
-      value: `library:${record.id}`,
-      label: `文献 · ${title}`,
-      target: { kind: 'library', recordId: String(record.id), title }
-    })
-  }
-  for (const record of articles.slice(0, 200)) {
-    const title = recordTitle(record)
-    options.push({
-      value: `article:${record.id}`,
-      label: `文章 · ${title}`,
-      target: { kind: 'article', recordId: String(record.id), title }
-    })
-  }
-  return options
-}
-
-function targetValueOf(target: QuickNoteTarget): string {
-  if (target.kind === 'library' && target.recordId) return `library:${target.recordId}`
-  if (target.kind === 'article' && target.recordId) return `article:${target.recordId}`
-  return 'standalone'
 }
 
 function formatTime(value: number): string {
@@ -148,11 +93,10 @@ export default function QuickNotesPage({
   const [newMenuOpen, setNewMenuOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [draftTarget, setDraftTarget] = useState('standalone')
   const [todoInput, setTodoInput] = useState('')
+  /** 标签输入框里正在输入的文本（点添加 / 回车后成为标签）。 */
   const [tagsInput, setTagsInput] = useState('')
   const [notice, setNotice] = useState('')
-  const [targetOptions, setTargetOptions] = useState<TargetOption[]>(() => buildTargetOptions())
   /** 文本笔记的 Markdown 所见即所得编辑器内容（HTML）；落库前转回 Markdown，兼容浮窗与侧栏。 */
   const [editorHtml, setEditorHtml] = useState('')
   const loadedEditorRef = useRef<string | null>(null)
@@ -171,11 +115,6 @@ export default function QuickNotesPage({
       setDraft(null)
     }
   }, [notes, editingId])
-
-  useEffect(() => {
-    if (activeNote) setTagsInput(activeNote.tags.join(', '))
-    else if (draft) setTagsInput(draft.tags.join(', '))
-  }, [editingId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 打开 / 切换随记时把 Markdown 正文载入富文本编辑器；草稿首次落库不重载，避免光标跳动。
   useEffect(() => {
@@ -247,18 +186,16 @@ export default function QuickNotesPage({
     setEditingId(id)
     setDraft(null)
     setTodoInput('')
-    setTargetOptions(buildTargetOptions())
+    setTagsInput('')
   }
 
   const openNew = (kind: QuickNoteKind): void => {
     setNewMenuOpen(false)
     if (view.kind === 'trash') setView({ kind: 'all' })
     setEditingId(DRAFT_ID)
-    setDraft({ kind, title: '', content: '', todoItems: [], tags: [] })
-    setDraftTarget('standalone')
+    setDraft({ kind, title: '', content: '', todoItems: [], tags: [], collections: [] })
     setTodoInput('')
     setTagsInput('')
-    setTargetOptions(buildTargetOptions())
     window.setTimeout(() => {
       if (kind === 'todo') todoInputRef.current?.focus()
       else titleRef.current?.focus()
@@ -280,14 +217,14 @@ export default function QuickNotesPage({
       setDraft(next)
       return null
     }
-    const selected = targetOptions.find((item) => item.value === draftTarget)
     const created = createQuickNote({
       kind: next.kind,
       title,
       content,
       todoItems: items,
       tags: next.tags,
-      target: selected?.target ?? { kind: 'standalone' }
+      collections: next.collections,
+      target: { kind: 'standalone' }
     })
     keepEditorRef.current = created.id
     setDraft(null)
@@ -298,8 +235,10 @@ export default function QuickNotesPage({
   const editing = activeNote || draft
   const editingKind: QuickNoteKind = activeNote ? activeNote.kind : draft?.kind ?? 'text'
   const titleValue = activeNote ? activeNote.title : draft?.title ?? ''
-  const targetValue = activeNote ? targetValueOf(activeNote.target) : draftTarget
   const todoItems: QuickTodoItem[] = activeNote ? activeNote.todoItems : draft?.todoItems ?? []
+  const currentTags: string[] = activeNote ? activeNote.tags : draft?.tags ?? []
+  const currentCollections: string[] = activeNote ? activeNote.collections ?? [] : draft?.collections ?? []
+  const folderValue = currentCollections[0] ?? ''
 
   const changeTitle = (value: string): void => {
     if (activeNote) updateQuickNote(activeNote.id, { title: value })
@@ -314,26 +253,39 @@ export default function QuickNotesPage({
     else if (draft) saveDraft({ ...draft, content: markdown })
   }
 
-  const changeTags = (value: string): void => {
-    setTagsInput(value)
-    if (activeNote) updateQuickNote(activeNote.id, { tags: value })
-    else if (draft) saveDraft({ ...draft, tags: value.split(/[,，;；]/).map((tag) => tag.trim()).filter(Boolean) })
-  }
-
-  const changeTarget = (value: string): void => {
+  /** 保存范围：随记库根目录或随记库内的分类文件夹（单选）。 */
+  const changeFolder = (name: string): void => {
+    const nextCollections = name ? [name] : []
     if (activeNote) {
-      const selected = targetOptions.find((item) => item.value === value)
-      updateQuickNote(activeNote.id, { target: selected?.target ?? { kind: 'standalone' } })
-    } else {
-      setDraftTarget(value)
+      updateQuickNote(activeNote.id, { collections: nextCollections, target: { kind: 'standalone' } })
+    } else if (draft) {
+      saveDraft({ ...draft, collections: nextCollections })
     }
   }
 
-  const toggleCollection = (name: string): void => {
-    if (!activeNote) return
-    const current = activeNote.collections ?? []
-    const next = current.includes(name) ? current.filter((item) => item !== name) : [...current, name]
-    updateQuickNote(activeNote.id, { collections: next })
+  /** 标签以“增加”的方式维护：输入后回车或点「添加」生成标签胶囊，可单个移除。 */
+  const addTag = (raw: string): void => {
+    const parts = raw
+      .split(/[,，;；]/)
+      .map((tag) => tag.trim().replace(/^#+/, ''))
+      .filter(Boolean)
+    if (parts.length === 0) {
+      setTagsInput('')
+      return
+    }
+    const next = [...currentTags]
+    for (const part of parts) {
+      if (!next.includes(part)) next.push(part)
+    }
+    setTagsInput('')
+    if (activeNote) updateQuickNote(activeNote.id, { tags: next })
+    else if (draft) saveDraft({ ...draft, tags: next })
+  }
+
+  const removeTag = (tag: string): void => {
+    const next = currentTags.filter((item) => item !== tag)
+    if (activeNote) updateQuickNote(activeNote.id, { tags: next })
+    else if (draft) saveDraft({ ...draft, tags: next })
   }
 
   const applyTodoItems = (nextItems: QuickTodoItem[]): void => {
@@ -482,51 +434,67 @@ export default function QuickNotesPage({
                   <span>保存到</span>
                   <select
                     className="cw-notes-target"
-                    value={targetValue}
-                    aria-label="保存位置"
-                    onChange={(event) => changeTarget(event.target.value)}
+                    data-quicknotes-target
+                    value={folderValue}
+                    aria-label="保存到随记库文件夹"
+                    onChange={(event) => changeFolder(event.target.value)}
                   >
-                    {targetOptions.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
+                    <option value="">随记库（根目录）</option>
+                    {collections.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
                       </option>
                     ))}
                   </select>
                 </label>
-                {collections.length > 0 && (
-                  <div className="cw-wnotes-meta-field cw-wnotes-collections-field">
-                    <span>分类</span>
-                    <div className="cw-wnotes-col-chips">
-                      {collections.map((name) => {
-                        const included = (activeNote?.collections ?? []).includes(name)
-                        return (
+                <div className="cw-wnotes-meta-field cw-wnotes-tags-field">
+                  <span>标签</span>
+                  <div className="cw-wnotes-tag-editor">
+                    <div className="cw-wnotes-tag-list" data-quicknotes-tag-list>
+                      {currentTags.map((tag) => (
+                        <span key={tag} className="cw-wnotes-tag-chip" data-quicknotes-tag={tag}>
+                          <span className="cw-wnotes-tag-text">{tag}</span>
                           <button
-                            key={name}
                             type="button"
-                            className={`cw-wnotes-col-chip ${included ? 'is-active' : ''}`}
-                            disabled={!activeNote}
-                            title={activeNote ? (included ? `从「${name}」移出` : `归入分类「${name}」`) : '保存后可归入分类'}
-                            onClick={() => toggleCollection(name)}
+                            className="cw-wnotes-tag-remove"
+                            data-quicknotes-tag-remove={tag}
+                            title={`移除标签「${tag}」`}
+                            aria-label={`移除标签 ${tag}`}
+                            onClick={() => removeTag(tag)}
                           >
-                            {included ? '✓ ' : ''}
-                            {name}
+                            ×
                           </button>
-                        )
-                      })}
+                        </span>
+                      ))}
+                      <input
+                        type="text"
+                        className="cw-wnotes-tag-input"
+                        data-quicknotes-tags
+                        value={tagsInput}
+                        placeholder={currentTags.length ? '继续添加标签…' : '输入标签，回车或点添加'}
+                        aria-label="新增随记标签"
+                        onChange={(event) => setTagsInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            addTag(tagsInput)
+                          } else if (event.key === 'Backspace' && !tagsInput && currentTags.length > 0) {
+                            removeTag(currentTags[currentTags.length - 1])
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="cw-wnotes-tag-add"
+                        data-quicknotes-tag-add
+                        disabled={!tagsInput.trim()}
+                        onClick={() => addTag(tagsInput)}
+                      >
+                        ＋ 添加
+                      </button>
                     </div>
                   </div>
-                )}
-                <label className="cw-wnotes-meta-field cw-wnotes-tags-field">
-                  <span>标签</span>
-                  <input
-                    type="text"
-                    data-quicknotes-tags
-                    value={tagsInput}
-                    placeholder="多个标签用逗号分隔，例如：综述, 方法"
-                    aria-label="随记标签"
-                    onChange={(event) => changeTags(event.target.value)}
-                  />
-                </label>
+                </div>
               </div>
 
               {editingKind === 'todo' ? (

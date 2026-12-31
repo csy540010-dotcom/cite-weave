@@ -114,6 +114,7 @@ const LiteratureRelationsPage = lazy(() => import('./relations/LiteratureRelatio
 const QuickNotesPage = lazy(() => import('./notes/QuickNotesPage'))
 const WritingWorkspace = lazy(() => import('./writing/WritingWorkspace'))
 const WritingEditor = lazy(() => import('./writing/WritingEditor'))
+const WritingDetail = lazy(() => import('./writing/WritingDetail'))
 const ExportPage = lazy(() => import('./export/ExportPage'))
 const DesktopLauncherPanel = lazy(() => import('./launcher/DesktopLauncherPanel'))
 const CitationWorkbench = lazy(() => import('./citation/CitationWorkbench'))
@@ -5071,7 +5072,7 @@ function App() {
               </div>
             )}
 
-            <div className={`library-workbench ${isLibraryWorkspace ? 'has-floating-rail' : ''}`}>
+            <div className={`library-workbench ${isLibraryWorkspace || activeItem === 'writing' ? 'has-floating-rail' : ''}`}>
               <div className="library-main-area">
                 {isLibraryWorkspace && (
                   <LibraryView
@@ -5211,7 +5212,7 @@ function App() {
 
       {/* 右侧边栏（与左侧边栏同级，直接挂在 app-shell 上）：信息 / 浏览器 / 菜单 / 插件 / 下载。 */}
       {/* 文献库 / 文章库两页改为浮层（固定贴右、压在列表上方），不再挤压列表宽度。 */}
-      {!settingsOpen && !readerRecordId && isLibraryWorkspace && (
+      {!settingsOpen && !readerRecordId && (isLibraryWorkspace || activeItem === 'writing') && (
         <aside className={`right-sidebar is-floating ${rightSidebarOpen ? 'is-open' : ''}`}>
           {/* 信息 / 浏览器 / 下载共用同一条宽度拖拽条，宽度状态也共用 */}
           {rightSidebarOpen &&
@@ -5241,7 +5242,19 @@ function App() {
 
           {rightTool === 'detail' && rightSidebarOpen && (
             <div className="detail-slot" style={{ width: detailWidth }}>
-              {renderLibraryDetailPanel(activeLibraryDetail ?? undefined)}
+              {activeItem === 'writing' ? (
+                <Suspense fallback={null}>
+                  <WritingDetail
+                    workspace={writing}
+                    onClose={() => {
+                      writing.setSelectedId(null)
+                      setRightSidebarOpen(false)
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                renderLibraryDetailPanel(activeLibraryDetail ?? undefined)
+              )}
             </div>
           )}
 
@@ -5332,7 +5345,12 @@ function App() {
                 setRightSidebarOpen((value) => !value)
                 return
               }
-              if (tool === 'detail' && !libraryDetail) {
+              if (tool === 'detail' && activeItem === 'writing') {
+                if (!writing.selectedPaper) {
+                  const first = writing.papers.find((item) => !item.trashedAt)
+                  if (first) writing.setSelectedId(first.id)
+                }
+              } else if (tool === 'detail' && !libraryDetail) {
                 const alive = (list: LibraryRecord[]) => list.filter((item) => !item.trashedAt)
                 const fallback =
                   activeItem === 'articles'

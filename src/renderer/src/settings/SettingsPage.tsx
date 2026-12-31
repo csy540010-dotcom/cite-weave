@@ -9,6 +9,7 @@ import {
 import './settings.css'
 import type { ExternalAgentRuntimeInfo, MineruConfig } from '../../../shared/aiTypes'
 import type { AgentSettings, AgentSetupInfo } from '../../../shared/agentTypes'
+import type { AppUpdateCheckResult, AppUpdateProgress } from '../../../shared/updateTypes'
 import { AI_CONFIG_CHANGED_EVENT } from '../ai/aiChatStore'
 
 export type SettingsPageProps = {
@@ -1839,8 +1840,97 @@ function PathsContent() {
   )
 }
 
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(0)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
 function AboutContent() {
   const [licenseOpen, setLicenseOpen] = useState(false)
+  const [version, setVersion] = useState('1.0.0')
+  const [isLite, setIsLite] = useState(false)
+  const [packaged, setPackaged] = useState(true)
+  const [checking, setChecking] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateCheckResult | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const [progress, setProgress] = useState<AppUpdateProgress | null>(null)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    void window.api
+      .appUpdateVersion()
+      .then((info) => {
+        if (!alive) return
+        setVersion(info.version || '1.0.0')
+        setIsLite(Boolean(info.isLite))
+        setPackaged(Boolean(info.packaged))
+      })
+      .catch(() => undefined)
+    const off = window.api.onAppUpdateProgress((next) => {
+      setProgress(next)
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+
+  const checkUpdate = async (): Promise<void> => {
+    setChecking(true)
+    setNotice('')
+    setError('')
+    setProgress(null)
+    setUpdateInfo(null)
+    setInstalling(false)
+    try {
+      const result = await window.api.appUpdateCheck()
+      setUpdateInfo(result)
+      if (result.currentVersion) setVersion(result.currentVersion)
+      if (!result.ok) {
+        setError(result.error || '检查更新失败，请稍后重试。')
+        return
+      }
+      if (!result.hasUpdate) setNotice('当前已是最新版本。')
+    } catch (err) {
+      setError(`检查更新失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const installUpdate = async (): Promise<void> => {
+    setError('')
+    setInstalling(true)
+    setProgress({ phase: 'downloading', received: 0, total: updateInfo?.asset?.size || 0, percent: 0 })
+    try {
+      const downloaded = await window.api.appUpdateDownload()
+      if (!downloaded.ok) {
+        setError(downloaded.error || '下载更新失败，请重试。')
+        setInstalling(false)
+        return
+      }
+      const started = await window.api.appUpdateInstall()
+      if (!started.ok) {
+        setError(started.error || '启动安装程序失败，请重试。')
+        setInstalling(false)
+      }
+    } catch (err) {
+      setError(`更新失败：${err instanceof Error ? err.message : String(err)}`)
+      setInstalling(false)
+    }
+  }
+
+  const downloading = installing && (!progress || progress.phase === 'downloading' || progress.phase === 'verifying')
+  const downloadPercent = Math.max(0, Math.min(100, Math.round(progress?.percent || 0)))
+  const downloadText =
+    progress?.phase === 'verifying'
+      ? '下载完成，正在校验安装包…'
+      : progress?.phase === 'installing'
+        ? '正在启动安装程序，应用即将关闭并自动完成更新…'
+        : '正在准备下载…'
 
   return (
     <div className="settings-about">
@@ -1848,11 +1938,25 @@ function AboutContent() {
         <tbody>
           <tr>
             <th>版本</th>
-            <td>v1.0.0</td>
+            <td>
+              <span className="settings-version-text">
+                v{version}
+                {isLite ? ' · 精简版' : ''}
+              </span>
+              <button
+                type="button"
+                className="settings-update-btn"
+                data-settings-check-update
+                disabled={checking || installing}
+                onClick={() => void checkUpdate()}
+              >
+                {checking ? '检查中…' : '检查更新'}
+              </button>
+            </td>
           </tr>
           <tr>
             <th>软件</th>
-            <td>Cite Weave 开源科研知识管理软件</td>
+            <td>CiteWeave 开源科研知识管理软件</td>
           </tr>
           <tr>
             <th>核心能力</th>
@@ -1864,6 +1968,78 @@ function AboutContent() {
           </tr>
         </tbody>
       </table>
+
+      {(updateInfo?.hasUpdate || notice || error || installing) && (
+        <div className="settings-update-box" data-settings-update-box>
+          {error && (
+            <div className="settings-update-row is-error" data-settings-update-error>
+              <span>{error}</span>
+              {packaged && (
+                <button
+                  type="button"
+                  className="settings-link"
+                  onClick={() => void window.api.appUpdateOpenRelease()}
+                >
+                  打开 Releases 页面
+                </button>
+              )}
+            </div>
+          )}
+          {notice && !error && (
+            <div className="settings-update-row is-ok" data-settings-update-notice>
+              {notice}
+            </div>
+          )}
+          {updateInfo?.hasUpdate && !installing && !error && (
+            <div className="settings-update-available">
+              <div className="settings-update-head">
+                <strong>发现新版本 v{updateInfo.latestVersion}</strong>
+                {updateInfo.asset?.kind === 'lite' ? <span>精简版安装包</span> : <span>标准版安装包</span>}
+                {updateInfo.asset?.size ? (
+                  <span>{formatFileSize(updateInfo.asset.size)}</span>
+                ) : null}
+              </div>
+              {updateInfo.releaseNotes && (
+                <p className="settings-update-notes">{updateInfo.releaseNotes.slice(0, 280)}</p>
+              )}
+              <div className="settings-update-actions">
+                <button
+                  type="button"
+                  className="settings-update-primary"
+                  data-settings-install-update
+                  disabled={!updateInfo.asset}
+                  onClick={() => void installUpdate()}
+                >
+                  下载并安装更新
+                </button>
+                <button
+                  type="button"
+                  className="settings-link"
+                  onClick={() => void window.api.appUpdateOpenRelease()}
+                >
+                  查看发布说明
+                </button>
+              </div>
+              <p className="settings-update-hint">
+                更新会覆盖安装到当前安装目录，已有文献库、PDF 附件、设置与随记都会保留，不会丢失。
+              </p>
+            </div>
+          )}
+          {installing && (
+            <div className="settings-update-progress" data-settings-update-progress>
+              <div className="settings-update-progress-head">
+                <span>{downloadText}</span>
+                {downloading && <span>{downloadPercent}%</span>}
+              </div>
+              {downloading && (
+                <div className="settings-update-bar" aria-hidden="true">
+                  <i style={{ width: `${downloadPercent}%` }} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="settings-license-block">
         <button

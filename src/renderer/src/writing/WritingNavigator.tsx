@@ -13,9 +13,7 @@ type Props = {
   title: string
   content: string
   outline: WritingOutlineNode[]
-  collapsed: boolean
   onChangeOutline: (next: WritingOutlineNode[]) => void
-  onToggleCollapse: () => void
   /** 把大纲转成正文标题 HTML 插入编辑器（由编辑器实现）。 */
   onWriteOutline: (html: string) => void
   /** 打开排版工作室，按大纲/导图逐节填写正文（左侧源码、右侧排版预览）。 */
@@ -210,9 +208,7 @@ export default function WritingNavigator({
   title,
   content,
   outline,
-  collapsed,
   onChangeOutline,
-  onToggleCollapse,
   onWriteOutline,
   onCompose
 }: Props) {
@@ -314,25 +310,6 @@ export default function WritingNavigator({
     onWriteOutline(html)
   }
 
-  if (collapsed) {
-    return (
-      <aside className="cw-writer-nav is-collapsed" aria-label="写作导航栏（已收起）">
-        <button
-          type="button"
-          className="cw-writer-nav-expand"
-          data-writer-action="nav-expand"
-          title="展开侧边栏（目录 / 大纲 / 思维导图）"
-          onClick={onToggleCollapse}
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M9 6l6 6-6 6" />
-          </svg>
-        </button>
-        <span className="cw-writer-nav-rail-label">目录 · 大纲 · 导图</span>
-      </aside>
-    )
-  }
-
   return (
     <aside className={`cw-writer-nav ${tab === 'mindmap' ? 'is-mindmap' : ''}`} aria-label="写作侧边栏">
       <div className="cw-writer-nav-head">
@@ -368,17 +345,6 @@ export default function WritingNavigator({
             导图
           </button>
         </div>
-        <button
-          type="button"
-          className="cw-writer-nav-collapse"
-          data-writer-action="nav-collapse"
-          title="收起侧边栏"
-          onClick={onToggleCollapse}
-        >
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </button>
       </div>
 
       {notice && (

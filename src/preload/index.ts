@@ -11,6 +11,7 @@ import type {
   PluginSettingValues
 } from '../shared/pluginTypes'
 import type { AppPathsInfo } from '../shared/appPaths'
+import type { AppUpdateCheckResult, AppUpdateDownloadResult, AppUpdateProgress } from '../shared/updateTypes'
 import type { QuickNoteContext } from '../shared/quickNoteTypes'
 import type {
   AgentActionRequest,
@@ -513,6 +514,23 @@ const api = {
     ipcRenderer.invoke('app:set-user-data-dir', dir),
   appResetUserDataDir: (): Promise<{ ok: boolean; restarting: boolean }> =>
     ipcRenderer.invoke('app:reset-user-data-dir'),
+
+  // 应用内更新（设置 → 关于 → 检查更新）
+  appUpdateVersion: (): Promise<{ version: string; isLite: boolean; packaged: boolean }> =>
+    ipcRenderer.invoke('app-update:version'),
+  appUpdateCheck: (): Promise<AppUpdateCheckResult> => ipcRenderer.invoke('app-update:check'),
+  appUpdateDownload: (): Promise<AppUpdateDownloadResult> =>
+    ipcRenderer.invoke('app-update:download'),
+  appUpdateInstall: (): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('app-update:install'),
+  appUpdateOpenRelease: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('app-update:open-release'),
+  onAppUpdateProgress: (listener: (progress: AppUpdateProgress) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, progress: AppUpdateProgress): void =>
+      listener(progress)
+    ipcRenderer.on('app-update:progress', handler)
+    return () => ipcRenderer.removeListener('app-update:progress', handler)
+  },
 
   // WebDAV 同步：配置保存在主进程 userData，数据打包由渲染层收集后经 IPC 传输
   syncGetConfig: (): Promise<SyncConfig> => ipcRenderer.invoke('sync:get-config'),
