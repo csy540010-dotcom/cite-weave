@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import ReflowServiceContent from './ReflowServiceContent'
 import {
   TRANSLATION_ENGINES,
   loadTranslationSettings,
@@ -20,7 +21,7 @@ export type SettingsPageProps = {
   onClose?: () => void
 }
 
-export type SettingsSectionId = 'translation' | 'ai' | 'ocr' | 'paths' | 'about' | 'license'
+export type SettingsSectionId = 'translation' | 'ai' | 'ocr' | 'paths' | 'reflow' | 'about' | 'license'
 
 type AiRuntime = 'builtin' | 'codex' | 'claude' | 'gemini'
 
@@ -2129,6 +2130,13 @@ export default function SettingsPage({
           </button>
           <button
             type="button"
+            className={`settings-nav-item ${section === 'reflow' ? 'active' : ''}`}
+            onClick={() => setSection('reflow')}
+          >
+            重排服务
+          </button>
+          <button
+            type="button"
             className={`settings-nav-item ${section === 'about' ? 'active' : ''}`}
             onClick={() => setSection('about')}
           >
@@ -2141,6 +2149,7 @@ export default function SettingsPage({
           {section === 'ai' && <AiContent />}
           {section === 'ocr' && <OcrContent />}
           {section === 'paths' && <PathsContent />}
+          {section === 'reflow' && <ReflowServiceContent />}
           {section === 'about' && <AboutContent />}
         </div>
       </div>

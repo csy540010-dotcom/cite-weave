@@ -54,6 +54,7 @@ import { registerPluginHandlers } from './plugins/pluginManager'
 import { registerAppPathHandlers } from './appPaths'
 import { registerAppUpdateHandlers } from './updater'
 import { registerSyncHandlers } from './sync/webdavSyncService'
+import { initReflowService, registerReflowHandlers } from './reflow/service'
 import { registerCommunityPoolHandlers } from './community/communityPool'
 import { registerCommunityGithubHandlers } from './community/communityGithub'
 import {
@@ -661,6 +662,7 @@ app.whenReady().then(() => {
   registerAppPathHandlers()
   registerAppUpdateHandlers()
   registerSyncHandlers()
+  registerReflowHandlers()
   registerCommunityPoolHandlers()
   registerCommunityGithubHandlers()
   registerCitationMacroHandlers()
@@ -687,6 +689,8 @@ app.whenReady().then(() => {
   registerQuickNoteHandlers()
   registerAgentBridgeHandlers()
   registerAgentHandlers()
+  // 官方重排服务：本机中继 + 接单工作线程（未配置/未登录时静默空闲，不影响其它功能）。
+  void initReflowService()
 
   // 引用工作台：本地连接器服务（供 Word / WPS 的 VBA 模块与 WPS JS 加载项调用）+ 常用样式预装。
   void startConnectorServer().then((connector) => {

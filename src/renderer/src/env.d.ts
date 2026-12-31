@@ -479,6 +479,25 @@ declare global {
         listener: (progress: import('../../shared/updateTypes').AppUpdateProgress) => void
       ) => () => void
 
+      // 官方重排服务（本机中继 / 远程官方服务）
+      reflowGetState: () => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
+      reflowSetServerUrl: (url: string) => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
+      reflowRegister: (payload: {
+        account: string
+        password: string
+        name?: string
+      }) => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
+      reflowLogin: (payload: {
+        account: string
+        password: string
+      }) => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
+      reflowLogout: () => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
+      reflowCreatePairingCode: () => Promise<import('../../shared/reflowTypes').ReflowPairingCode>
+      reflowListDevices: () => Promise<import('../../shared/reflowTypes').ReflowDevice[]>
+      reflowUnbindDevice: (id: string) => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
+      reflowListJobs: () => Promise<import('../../shared/reflowTypes').ReflowJob[]>
+      reflowOpenDataDir: () => Promise<string>
+
       // AI助手（阅读器内论文对话，主进程流式转发）
       aiChatStart: (payload: AiChatStartPayload) => Promise<{ started: boolean }>
       aiChatAbort: (requestId: string) => Promise<{ ok: boolean }>

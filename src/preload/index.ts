@@ -532,6 +532,34 @@ const api = {
     return () => ipcRenderer.removeListener('app-update:progress', handler)
   },
 
+  // 官方重排服务（本机中继 / 远程官方服务）
+  reflowGetState: (): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:get-state'),
+  reflowSetServerUrl: (url: string): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:set-server-url', url),
+  reflowRegister: (payload: {
+    account: string
+    password: string
+    name?: string
+  }): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:register', payload),
+  reflowLogin: (payload: {
+    account: string
+    password: string
+  }): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:login', payload),
+  reflowLogout: (): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:logout'),
+  reflowCreatePairingCode: (): Promise<import('../shared/reflowTypes').ReflowPairingCode> =>
+    ipcRenderer.invoke('reflow:create-pairing-code'),
+  reflowListDevices: (): Promise<import('../shared/reflowTypes').ReflowDevice[]> =>
+    ipcRenderer.invoke('reflow:list-devices'),
+  reflowUnbindDevice: (id: string): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:unbind-device', id),
+  reflowListJobs: (): Promise<import('../shared/reflowTypes').ReflowJob[]> =>
+    ipcRenderer.invoke('reflow:list-jobs'),
+  reflowOpenDataDir: (): Promise<string> => ipcRenderer.invoke('reflow:open-data-dir'),
+
   // WebDAV 同步：配置保存在主进程 userData，数据打包由渲染层收集后经 IPC 传输
   syncGetConfig: (): Promise<SyncConfig> => ipcRenderer.invoke('sync:get-config'),
   syncSetConfig: (config: SyncConfig): Promise<SyncConfig> =>

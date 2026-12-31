@@ -876,3 +876,205 @@
   background: linear-gradient(90deg, #6c63ff, #4f8cff);
   transition: width 0.2s ease;
 }
+
+/* ===== 设置 → 重排服务 ===== */
+.reflow-service {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 24px;
+}
+
+.reflow-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #7a7a7a;
+}
+
+.reflow-mode-tabs {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f2f2f4;
+}
+
+.reflow-mode-tabs button {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #6f6f7c;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reflow-mode-tabs button.active {
+  background: #ffffff;
+  color: #222222;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.reflow-remote-box {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.reflow-remote-box .settings-field-input {
+  flex: 1;
+}
+
+.reflow-remote-box .settings-ai-save {
+  height: 32px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.reflow-status-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: #4a4a55;
+}
+
+.reflow-ok {
+  color: #1c8a5a;
+}
+
+.reflow-bad {
+  color: #c0392b;
+}
+
+.reflow-working {
+  color: #2b6cb0;
+}
+
+.reflow-quota b {
+  color: #222222;
+}
+
+.reflow-form-actions {
+  display: flex;
+  gap: 10px;
+  padding: 12px 0 4px;
+}
+
+.reflow-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.reflow-copy-row code {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f4f5f7;
+  color: #2b3a55;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.reflow-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #9a9a9a;
+}
+
+.reflow-pair-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.reflow-pair-row .settings-ai-save {
+  height: 32px;
+  padding: 0 16px;
+}
+
+.reflow-pair-code {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.reflow-pair-code b {
+  font-size: 22px;
+  letter-spacing: 4px;
+  color: #1f2430;
+}
+
+.reflow-pair-code span {
+  font-size: 11px;
+  color: #9a9a9a;
+}
+
+.reflow-device-row,
+.reflow-job-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 12px;
+  color: #4a4a55;
+  border-bottom: 1px solid #f5f5f5;
+}
+
+.reflow-device-row:last-child,
+.reflow-job-row:last-child {
+  border-bottom: 0;
+}
+
+.reflow-danger {
+  color: #c0392b !important;
+}
+
+.reflow-job-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.reflow-job-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.reflow-job-title {
+  color: #2b2b2b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+
+.reflow-job-status {
+  font-size: 11px;
+  color: #8a8a8a;
+}
+
+.reflow-job-status.is-done {
+  color: #1c8a5a;
+}
+
+.reflow-job-status.is-failed {
+  color: #c0392b;
+}
+
+.reflow-job-status.is-running {
+  color: #2b6cb0;
+}
+
+.reflow-job-time {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #9a9a9a;
+}
