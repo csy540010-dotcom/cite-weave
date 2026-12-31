@@ -251,6 +251,19 @@
   outline-offset: -2px;
 }
 
+/* 条目拖到回收站上时的落点高亮：红色提示即将删除 */
+.fm-item.is-drop,
+.fm-item.is-drop:hover {
+  background: #fdecec;
+  color: #b42318;
+  outline: 1px dashed #e08b8b;
+  outline-offset: -2px;
+}
+
+.fm-item.is-drop .fm-item-icon {
+  color: #d64545;
+}
+
 .fm-item-main {
   display: flex;
   align-items: center;

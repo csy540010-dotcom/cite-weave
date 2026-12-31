@@ -1414,6 +1414,62 @@ html.cw-quicknote-window #root {
   opacity: 0.85;
 }
 
+/* 随记管理页「新建」主按钮：紫蓝渐变 + 轻投影，悬停微抬升 */
+.cw-notes-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 32px;
+  padding: 0 12px 0 11px;
+  border: 0;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #6a5ae0 0%, #5b4bc9 100%);
+  box-shadow: 0 3px 8px rgba(91, 79, 196, 0.28);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.cw-notes-add-btn:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 5px 12px rgba(91, 79, 196, 0.34);
+  transform: translateY(-1px);
+}
+
+.cw-notes-add-btn:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 5px rgba(91, 79, 196, 0.28);
+}
+
+.cw-notes-add-btn:focus-visible {
+  outline: 2px solid #b9aef2;
+  outline-offset: 2px;
+}
+
+.cw-notes-add-btn.is-open {
+  filter: brightness(0.95);
+}
+
+.cw-notes-add-btn .cw-notes-new-plus {
+  opacity: 0.95;
+}
+
+.cw-notes-add-btn .cw-notes-new-chevron {
+  margin-left: 1px;
+  opacity: 0.9;
+  transition: transform 0.15s ease;
+}
+
+.cw-notes-add-btn.is-open .cw-notes-new-chevron {
+  transform: rotate(180deg);
+}
+
 .cw-notes-menu-mask {
   position: fixed;
   inset: 0;
@@ -1938,7 +1994,7 @@ html.cw-quicknote-window #root {
 .cw-wnotes-table-head,
 .cw-wnotes-row {
   display: grid;
-  grid-template-columns: minmax(200px, 1.2fr) 74px minmax(160px, 1.7fr) 108px 44px;
+  grid-template-columns: minmax(200px, 1fr) 84px 96px;
   align-items: center;
   column-gap: 10px;
   padding: 0 14px;
@@ -2065,26 +2121,42 @@ html.cw-quicknote-window #root {
   color: #267a4d;
 }
 
-.cw-wnotes-col-preview {
-  min-width: 0;
-  overflow: hidden;
-  color: #6b6f82;
-  font-size: 11.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.cw-wnotes-col-time {
-  color: #8a8798;
-  font-size: 11.5px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.cw-wnotes-col-fav {
+.cw-wnotes-col-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.cw-wnotes-table-head .cw-wnotes-col-actions {
+  padding-right: 6px;
+  justify-content: flex-end;
+}
+
+.cw-wnotes-row-act {
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #a3a0b2;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.cw-wnotes-row-act:hover {
+  background: #eceaf6;
+  color: #4c3a91;
+}
+
+.cw-wnotes-row-act.is-danger:hover {
+  background: #fdecec;
+  color: #c0392b;
 }
 
 .cw-wnotes-empty {
@@ -2115,7 +2187,7 @@ html.cw-quicknote-window #root {
   line-height: 1.75;
 }
 
-.cw-wnotes-empty .cw-writer-new-btn {
+.cw-wnotes-empty .cw-notes-add-btn {
   margin-top: 4px;
 }
 
@@ -2232,6 +2304,20 @@ html.cw-quicknote-window #root {
   font-size: 11.5px;
 }
 
+/* 分类并入「保存到 / 标签」同一行保存信息区 */
+.cw-wnotes-collections-field {
+  flex: 1;
+  min-width: 200px;
+}
+
+.cw-wnotes-col-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 28px;
+}
+
 .cw-wnotes-col-chip {
   height: 24px;
   padding: 0 9px;
@@ -2267,6 +2353,47 @@ html.cw-quicknote-window #root {
   min-height: 320px;
 }
 
+/* 文本笔记：与「文章双击」一致的所见即所得 Markdown 编辑器 */
+.cw-notes-md {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 360px;
+}
+
+.cw-notes-md .cw-rt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cw-notes-md .cw-rt-toolbar {
+  position: sticky;
+  top: 0;
+  margin-bottom: 12px;
+}
+
+.cw-notes-md .cw-rt-surface-wrap {
+  flex: 1;
+  min-height: 300px;
+  border: 1px solid #eceaf3;
+  background: #ffffff;
+}
+
+.cw-notes-md .cw-rt-surface {
+  min-height: 300px;
+  padding: 14px 16px 28px;
+  font-size: 14.5px;
+  line-height: 1.85;
+}
+
+.cw-notes-md .cw-rt-placeholder {
+  top: 14px;
+  left: 16px;
+  right: 16px;
+}
+
 .cw-wnotes-editor-inner .cw-notes-todo {
   flex: 1;
   min-height: 300px;
@@ -2280,6 +2407,6 @@ html.cw-quicknote-window #root {
 @media (max-width: 1180px) {
   .cw-wnotes-table-head,
   .cw-wnotes-row {
-    grid-template-columns: minmax(160px, 1.2fr) 66px minmax(110px, 1fr) 96px 36px;
+    grid-template-columns: minmax(160px, 1fr) 72px 92px;
   }
 }

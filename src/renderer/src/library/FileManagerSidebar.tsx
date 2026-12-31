@@ -24,12 +24,16 @@ type Props = {
   onReorderCollection?: (dragged: string, target: string, mode: 'before' | 'after' | 'child') => void
   /** 文献行拖到分类项上：ids 为被拖的一条或多条文献。 */
   onDropRecords?: (ids: string[], name: string) => void
+  /** 文献行拖到回收站上：传入自定义 MIME 拖拽的 ids。 */
+  onDropTrash?: (ids: string[]) => void
   /** 该库的收藏表（id -> 是否收藏），收藏视图按它筛选与计数。 */
   favorites?: Record<string, boolean>
   /** 根节点名称（默认 我的文库；写作页为 我的论文）。 */
   rootLabel?: string
   /** 是否在快捷视图显示「最近阅读」（写作页为 false）。 */
   showRecent?: boolean
+  /** 是否在快捷视图显示「收藏」（随记页为 false）。 */
+  showFavorites?: boolean
   onExit: () => void
 }
 
@@ -93,9 +97,11 @@ export default function FileManagerSidebar({
   onDeleteCollection,
   onReorderCollection,
   onDropRecords,
+  onDropTrash,
   favorites = {},
   rootLabel = '我的文献',
   showRecent = true,
+  showFavorites = true,
   onExit
 }: Props) {
   const [query, setQuery] = useState('')
@@ -110,6 +116,7 @@ export default function FileManagerSidebar({
   const renameInputRef = useRef<HTMLInputElement>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [dropMode, setDropMode] = useState<'before' | 'after' | 'child'>('child')
+  const [trashOver, setTrashOver] = useState(false)
   const [draggingCollection, setDraggingCollection] = useState<string | null>(null)
   const tree = collectionTree ?? {}
 
@@ -425,16 +432,18 @@ export default function FileManagerSidebar({
 
       {/* 非文件夹视图：与分类树分开，固定在侧栏底部 */}
       <div className="fm-utility" aria-label="快捷视图">
-        <button
-          type="button"
-          className={`fm-item ${view.kind === 'favorite' ? 'active' : ''}`}
-          title="收藏"
-          onClick={() => onSelectView({ kind: 'favorite' })}
-        >
-          <span className="fm-item-icon"><FmIcon name="star" /></span>
-          <span className="fm-item-label">收藏</span>
-          <span className="fm-count">{counts.favorite ?? 0}</span>
-        </button>
+        {showFavorites && (
+          <button
+            type="button"
+            className={`fm-item ${view.kind === 'favorite' ? 'active' : ''}`}
+            title="收藏"
+            onClick={() => onSelectView({ kind: 'favorite' })}
+          >
+            <span className="fm-item-icon"><FmIcon name="star" /></span>
+            <span className="fm-item-label">收藏</span>
+            <span className="fm-count">{counts.favorite ?? 0}</span>
+          </button>
+        )}
         {showRecent && (
           <button
             type="button"
@@ -449,9 +458,23 @@ export default function FileManagerSidebar({
         )}
         <button
           type="button"
-          className={`fm-item ${view.kind === 'trash' ? 'active' : ''}`}
+          className={`fm-item ${view.kind === 'trash' ? 'active' : ''} ${trashOver ? 'is-drop' : ''}`}
           title="回收站"
           onClick={() => onSelectView({ kind: 'trash' })}
+          onDragOver={(event) => {
+            if (!onDropTrash) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'move'
+            if (!trashOver) setTrashOver(true)
+          }}
+          onDragLeave={() => setTrashOver(false)}
+          onDrop={(event) => {
+            if (!onDropTrash) return
+            event.preventDefault()
+            setTrashOver(false)
+            const ids = readDragIds(event)
+            if (ids.length > 0) onDropTrash(ids)
+          }}
         >
           <span className="fm-item-icon"><FmIcon name="trash" /></span>
           <span className="fm-item-label">回收站</span>

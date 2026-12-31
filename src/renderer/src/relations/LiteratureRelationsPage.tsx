@@ -105,7 +105,6 @@ export default function LiteratureRelationsPage({
         <header className="cw-relations-head">
           <div className="cw-relations-head-text">
             <h1>关联</h1>
-            <small>文献（浅紫）与文章（黄色）自动关联 · 双击节点可打开</small>
           </div>
           <input
             className="cw-relations-search"

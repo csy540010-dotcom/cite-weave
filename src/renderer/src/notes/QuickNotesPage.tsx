@@ -7,6 +7,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { QuickNoteTarget } from '../../../shared/quickNoteTypes'
 import { LIBRARY_ROWS_MIME } from '../library/LibraryView'
+import RichTextEditor from './RichTextEditor'
+import { htmlToMarkdown, markdownOrTextToHtml } from './richText'
 import type { QuickNotesWorkspaceApi } from './useQuickNotesWorkspace'
 import {
   createQuickNote,
@@ -19,6 +21,7 @@ import {
   type QuickNoteKind,
   type QuickTodoItem
 } from './quickNotes'
+import './notes.css'
 import './quickNotes.css'
 
 type SortKey = 'updatedAt' | 'createdAt' | 'title'
@@ -106,22 +109,6 @@ function formatTime(value: number): string {
   return sameYear ? day : `${date.getFullYear()}-${day}`
 }
 
-function previewOf(note: QuickNote): string {
-  if (note.kind === 'todo') {
-    if (note.todoItems.length === 0) return '暂无待办事项'
-    const stats = todoStats(note)
-    const pending = note.todoItems.filter((item) => !item.done)
-    const names = (pending.length > 0 ? pending : note.todoItems)
-      .slice(0, 3)
-      .map((item) => item.text)
-      .join('；')
-    return `${stats.done}/${stats.total} 已完成 · ${names}`
-  }
-  const text = String(note.content || '').replace(/\s+/g, ' ').trim()
-  if (!text) return '暂无内容'
-  return text.length > 90 ? `${text.slice(0, 90)}…` : text
-}
-
 function viewLabel(view: Props['workspace']['view']): string {
   switch (view.kind) {
     case 'favorite':
@@ -152,9 +139,7 @@ export default function QuickNotesPage({
     visibleNotes,
     view,
     setView,
-    collections,
-    favorites,
-    toggleFavorite
+    collections
   } = workspace
 
   const [query, setQuery] = useState('')
@@ -168,6 +153,10 @@ export default function QuickNotesPage({
   const [tagsInput, setTagsInput] = useState('')
   const [notice, setNotice] = useState('')
   const [targetOptions, setTargetOptions] = useState<TargetOption[]>(() => buildTargetOptions())
+  /** 文本笔记的 Markdown 所见即所得编辑器内容（HTML）；落库前转回 Markdown，兼容浮窗与侧栏。 */
+  const [editorHtml, setEditorHtml] = useState('')
+  const loadedEditorRef = useRef<string | null>(null)
+  const keepEditorRef = useRef<string | null>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const todoInputRef = useRef<HTMLInputElement>(null)
 
@@ -186,6 +175,26 @@ export default function QuickNotesPage({
   useEffect(() => {
     if (activeNote) setTagsInput(activeNote.tags.join(', '))
     else if (draft) setTagsInput(draft.tags.join(', '))
+  }, [editingId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 打开 / 切换随记时把 Markdown 正文载入富文本编辑器；草稿首次落库不重载，避免光标跳动。
+  useEffect(() => {
+    if (!editingId) {
+      loadedEditorRef.current = null
+      return
+    }
+    if (keepEditorRef.current === editingId) {
+      keepEditorRef.current = null
+      loadedEditorRef.current = editingId
+      return
+    }
+    loadedEditorRef.current = editingId
+    if (editingId === DRAFT_ID) {
+      setEditorHtml(draft ? markdownOrTextToHtml(draft.content) : '')
+      return
+    }
+    const note = notes.find((item) => item.id === editingId)
+    setEditorHtml(note ? markdownOrTextToHtml(note.content) : '')
   }, [editingId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => {
@@ -280,6 +289,7 @@ export default function QuickNotesPage({
       tags: next.tags,
       target: selected?.target ?? { kind: 'standalone' }
     })
+    keepEditorRef.current = created.id
     setDraft(null)
     setEditingId(created.id)
     return created
@@ -288,7 +298,6 @@ export default function QuickNotesPage({
   const editing = activeNote || draft
   const editingKind: QuickNoteKind = activeNote ? activeNote.kind : draft?.kind ?? 'text'
   const titleValue = activeNote ? activeNote.title : draft?.title ?? ''
-  const contentValue = activeNote ? activeNote.content : draft?.content ?? ''
   const targetValue = activeNote ? targetValueOf(activeNote.target) : draftTarget
   const todoItems: QuickTodoItem[] = activeNote ? activeNote.todoItems : draft?.todoItems ?? []
 
@@ -297,9 +306,12 @@ export default function QuickNotesPage({
     else if (draft) saveDraft({ ...draft, title: value })
   }
 
-  const changeContent = (value: string): void => {
-    if (activeNote) updateQuickNote(activeNote.id, { content: value })
-    else if (draft) saveDraft({ ...draft, content: value })
+  /** 富文本编辑器输出 HTML：本地保留编辑器 HTML 避免光标跳动，落库转成 Markdown。 */
+  const changeContentHtml = (html: string): void => {
+    setEditorHtml(html)
+    const markdown = htmlToMarkdown(html)
+    if (activeNote) updateQuickNote(activeNote.id, { content: markdown })
+    else if (draft) saveDraft({ ...draft, content: markdown })
   }
 
   const changeTags = (value: string): void => {
@@ -372,6 +384,22 @@ export default function QuickNotesPage({
     updateQuickNote(activeNote.id, { pinned: !activeNote.pinned })
   }
 
+  /** 列表行快捷操作：移入回收站 / 恢复 / 彻底删除。 */
+  const trashNote = (id: string): void => {
+    updateQuickNote(id, { trashedAt: Date.now() })
+    flash('已移入回收站')
+  }
+
+  const restoreNote = (id: string): void => {
+    updateQuickNote(id, { trashedAt: null })
+    flash('已恢复随记')
+  }
+
+  const deleteNote = (id: string): void => {
+    deleteQuickNote(id)
+    flash('已彻底删除')
+  }
+
   const trashActive = (): void => {
     if (!activeNote) return
     updateQuickNote(activeNote.id, { trashedAt: Date.now() })
@@ -410,7 +438,7 @@ export default function QuickNotesPage({
               {editingKind === 'todo' ? '待办清单' : '文本笔记'}
             </span>
             {activeNote ? (
-              <span className="cw-wnotes-editor-time">更新于 {formatTime(activeNote.updatedAt)}</span>
+              <span className="cw-wnotes-editor-time">自动保存 · 更新于 {formatTime(activeNote.updatedAt)}</span>
             ) : (
               <span className="cw-wnotes-editor-time">新随记 · 输入内容后自动保存</span>
             )}
@@ -465,6 +493,29 @@ export default function QuickNotesPage({
                     ))}
                   </select>
                 </label>
+                {collections.length > 0 && (
+                  <div className="cw-wnotes-meta-field cw-wnotes-collections-field">
+                    <span>分类</span>
+                    <div className="cw-wnotes-col-chips">
+                      {collections.map((name) => {
+                        const included = (activeNote?.collections ?? []).includes(name)
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            className={`cw-wnotes-col-chip ${included ? 'is-active' : ''}`}
+                            disabled={!activeNote}
+                            title={activeNote ? (included ? `从「${name}」移出` : `归入分类「${name}」`) : '保存后可归入分类'}
+                            onClick={() => toggleCollection(name)}
+                          >
+                            {included ? '✓ ' : ''}
+                            {name}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 <label className="cw-wnotes-meta-field cw-wnotes-tags-field">
                   <span>标签</span>
                   <input
@@ -477,27 +528,6 @@ export default function QuickNotesPage({
                   />
                 </label>
               </div>
-              {collections.length > 0 && (
-                <div className="cw-wnotes-collections">
-                  <span className="cw-wnotes-collections-label">分类</span>
-                  {collections.map((name) => {
-                    const included = (activeNote?.collections ?? []).includes(name)
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        className={`cw-wnotes-col-chip ${included ? 'is-active' : ''}`}
-                        disabled={!activeNote}
-                        title={activeNote ? (included ? `从「${name}」移出` : `归入分类「${name}」`) : '保存后可归入分类'}
-                        onClick={() => toggleCollection(name)}
-                      >
-                        {included ? '✓ ' : ''}
-                        {name}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
 
               {editingKind === 'todo' ? (
                 <div className="cw-notes-todo" data-quicknotes-todo>
@@ -590,14 +620,14 @@ export default function QuickNotesPage({
                   </div>
                 </div>
               ) : (
-                <textarea
-                  className="cw-notes-content"
-                  data-quicknotes-content
-                  value={contentValue}
-                  placeholder="写点什么…"
-                  aria-label="随记内容"
-                  onChange={(event) => changeContent(event.target.value)}
-                />
+                <div className="cw-notes-md" data-quicknotes-content>
+                  <RichTextEditor
+                    value={editorHtml}
+                    onChange={changeContentHtml}
+                    placeholder="写点什么…支持 Markdown：输入 # 标题、- 列表、> 引用、**加粗**、代码块"
+                    ariaLabel="随记内容"
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -676,13 +706,19 @@ export default function QuickNotesPage({
         <div className="cw-notes-new-wrap">
           <button
             type="button"
-            className="cw-writer-new-btn"
+            className={`cw-notes-add-btn ${newMenuOpen ? 'is-open' : ''}`}
             data-quicknotes-new
             aria-haspopup="menu"
             aria-expanded={newMenuOpen}
             onClick={() => setNewMenuOpen((value) => !value)}
           >
-            ＋ 新建 <span className="cw-notes-new-caret">▾</span>
+            <svg className="cw-notes-new-plus" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>新建</span>
+            <svg className="cw-notes-new-chevron" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
           </button>
           {newMenuOpen && (
             <>
@@ -763,8 +799,11 @@ export default function QuickNotesPage({
               : '点击右上角「＋ 新建」选择文本笔记或待办清单，也可以按 Ctrl+Alt+N 在软件外随时记下。'}
           </span>
           {!isTrashView && view.kind !== 'favorite' && (
-            <button type="button" className="cw-writer-new-btn" onClick={() => openNew('text')}>
-              ＋ 新建文本笔记
+            <button type="button" className="cw-notes-add-btn" onClick={() => openNew('text')}>
+              <svg className="cw-notes-new-plus" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>新建文本笔记</span>
             </button>
           )}
         </div>
@@ -773,9 +812,7 @@ export default function QuickNotesPage({
           <div className="cw-wnotes-table-head" role="row">
             <span className="cw-wnotes-col-title">标题</span>
             <span className="cw-wnotes-col-kind">类型</span>
-            <span className="cw-wnotes-col-preview">摘要</span>
-            <span className="cw-wnotes-col-time">更新时间</span>
-            <span className="cw-wnotes-col-fav">收藏</span>
+            <span className="cw-wnotes-col-actions">操作</span>
           </div>
           <div className="cw-wnotes-table-body" role="rowgroup">
             {filtered.map((note) => (
@@ -785,7 +822,7 @@ export default function QuickNotesPage({
                 role="row"
                 data-quicknote-row={note.id}
                 data-quicknote-kind={note.kind}
-                draggable
+                draggable={!isTrashView}
                 onDragStart={(event) => {
                   event.dataTransfer.effectAllowed = 'move'
                   event.dataTransfer.setData(LIBRARY_ROWS_MIME, JSON.stringify([note.id]))
@@ -831,31 +868,60 @@ export default function QuickNotesPage({
                     {note.kind === 'todo' ? '待办' : '文本'}
                   </span>
                 </span>
-                <span className="cw-wnotes-col-preview">{previewOf(note)}</span>
-                <span className="cw-wnotes-col-time">{formatTime(note.updatedAt)}</span>
-                <span
-                  className="cw-wnotes-col-fav"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    toggleFavorite(note.id)
-                  }}
-                >
-                  <button
-                    type="button"
-                    className={`lib-star ${favorites[note.id] ? 'is-active' : ''}`}
-                    title={favorites[note.id] ? '取消收藏' : '收藏'}
-                    aria-label={favorites[note.id] ? '取消收藏' : '收藏'}
-                  >
-                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                      <path
-                        d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.8z"
-                        fill={favorites[note.id] ? 'currentColor' : 'none'}
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </button>
+                <span className="cw-wnotes-col-actions">
+                  {isTrashView ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cw-wnotes-row-act"
+                        data-quicknote-restore={note.id}
+                        title="恢复"
+                        aria-label="恢复随记"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          restoreNote(note.id)
+                        }}
+                      >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 12a8 8 0 1 0 2.4-5.7" />
+                          <path d="M4 4v4h4" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="cw-wnotes-row-act is-danger"
+                        data-quicknote-delete={note.id}
+                        title="彻底删除"
+                        aria-label="彻底删除随记"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          deleteNote(note.id)
+                        }}
+                      >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+                          <path d="M10 11v6M14 11v6" />
+                        </svg>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="cw-wnotes-row-act is-danger"
+                      data-quicknote-delete={note.id}
+                      title="移入回收站"
+                      aria-label="移入回收站"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        trashNote(note.id)
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+                        <path d="M10 11v6M14 11v6" />
+                      </svg>
+                    </button>
+                  )}
                 </span>
               </div>
             ))}

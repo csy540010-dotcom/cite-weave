@@ -4690,12 +4690,14 @@ function App() {
             favorites={quickNotes.favorites}
             rootLabel="我的随记"
             showRecent={false}
+            showFavorites={false}
             onSelectView={(next) => quickNotes.setView(next)}
             onCreateCollection={quickNotes.createCollection}
             onRenameCollection={quickNotes.renameCollection}
             onDeleteCollection={quickNotes.deleteCollection}
             onReorderCollection={quickNotes.reorderCollection}
             onDropRecords={(ids, name) => quickNotes.assignCollection(ids, name)}
+            onDropTrash={(ids) => quickNotes.trashNotes(ids)}
             onExit={() => setFileManagerMode(false)}
           />
         ) : (

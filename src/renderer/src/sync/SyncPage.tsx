@@ -9,6 +9,8 @@ import { buildSyncSnapshot, resolveRestoredEntries } from './syncSnapshot'
 import './sync.css'
 
 const NUTSTORE_URL = 'https://dav.jianguoyun.com/dav/'
+const NUTSTORE_SITE = 'https://www.jianguoyun.com/'
+const NUTSTORE_APP_PASSWORD_HELP = 'https://help.jianguoyun.com/?p=2064'
 const DEFAULT_REMOTE_DIR = 'CiteWeave'
 
 /** 收集本应用写入 localStorage 的键值快照（citeweave-* 与 citeweave.*）。 */
@@ -184,8 +186,37 @@ export default function SyncPage() {
                 </select>
               </div>
             </div>
+            {config.provider === 'nutstore' && (
+              <div className="sync-nutstore">
+                <div className="sync-nutstore-head">
+                  <strong>坚果云 WebDAV</strong>
+                  <a
+                    href={NUTSTORE_SITE}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      void window.api.openExternalUrl?.(NUTSTORE_SITE)
+                    }}
+                  >
+                    坚果云官网 ↗
+                  </a>
+                  <a
+                    href={NUTSTORE_APP_PASSWORD_HELP}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      void window.api.openExternalUrl?.(NUTSTORE_APP_PASSWORD_HELP)
+                    }}
+                  >
+                    如何获取应用密码 ↗
+                  </a>
+                </div>
+                <p>
+                  填写方式与 Zotero 的 WebDAV 文件同步相同：服务地址填 <code>{NUTSTORE_URL}</code>，用户名填坚果云登录邮箱，
+                  密码填在坚果云「账户信息 → 安全选项 → 第三方应用管理」中生成的应用密码。
+                </p>
+              </div>
+            )}
             <div className="settings-ai-row">
-              <div className="settings-ai-label">服务地址</div>
+              <div className="settings-ai-label">服务地址（URL）</div>
               <div className="settings-ai-control">
                 <input
                   className="settings-field-input"
@@ -202,6 +233,7 @@ export default function SyncPage() {
                   className="settings-field-input"
                   value={config.username}
                   autoComplete="off"
+                  placeholder={config.provider === 'nutstore' ? '坚果云登录邮箱' : 'WebDAV 用户名'}
                   onChange={(event) => update({ username: event.target.value })}
                 />
               </div>
@@ -214,7 +246,7 @@ export default function SyncPage() {
                   type="password"
                   value={config.password}
                   autoComplete="new-password"
-                  placeholder="坚果云请填写应用密码"
+                  placeholder={config.provider === 'nutstore' ? '坚果云应用密码（非登录密码）' : 'WebDAV 密码'}
                   onChange={(event) => update({ password: event.target.value })}
                 />
               </div>

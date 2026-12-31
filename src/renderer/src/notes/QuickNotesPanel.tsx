@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import type { QuickNoteContext } from '../../../shared/quickNoteTypes'
+import Markdown from '../ai/markdown'
 import {
   createQuickNote,
   loadQuickNotes,
@@ -211,7 +212,9 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
                 ) : (
                   note.content &&
                   note.content !== note.title && (
-                    <p className="cw-quicknote-item-content">{note.content}</p>
+                    <div className="cw-quicknote-item-content">
+                      <Markdown text={note.content} />
+                    </div>
                   )
                 )}
                 <div className="cw-quicknote-item-meta">

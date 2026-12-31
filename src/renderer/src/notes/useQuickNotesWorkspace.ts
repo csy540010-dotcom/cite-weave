@@ -83,6 +83,13 @@ export function useQuickNotesWorkspace() {
     }
   }
 
+  /** 拖到左侧回收站：批量移入回收站。 */
+  const trashNotes = (ids: string[]): void => {
+    if (ids.length === 0) return
+    const now = Date.now()
+    for (const id of ids) updateQuickNote(id, { trashedAt: now })
+  }
+
   const createCollection = (name: string): void => {
     setCollections((prev) => (prev.includes(name) ? prev : [...prev, name]))
   }
@@ -152,6 +159,7 @@ export function useQuickNotesWorkspace() {
     favorites,
     toggleFavorite,
     assignCollection,
+    trashNotes,
     createCollection,
     renameCollection,
     deleteCollection,
