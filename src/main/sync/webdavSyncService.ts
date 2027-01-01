@@ -51,8 +51,15 @@ function writeJson(filePath: string, value: unknown): void {
   writeFileSync(filePath, JSON.stringify(value, null, 2), 'utf8')
 }
 
+/** 远程目录留空时统一用默认 CiteWeave，保证电脑端与安卓端读写同一个文件。 */
+function normalizeRemoteDir(value: unknown): string {
+  const dir = typeof value === 'string' ? value.trim().replace(/^\/+|\/+$/g, '') : ''
+  return dir || DEFAULT_REMOTE_DIR
+}
+
 function getConfig(): SyncConfig {
-  return readJson<SyncConfig>(CONFIG_PATH, DEFAULT_CONFIG)
+  const stored = readJson<SyncConfig>(CONFIG_PATH, DEFAULT_CONFIG)
+  return { ...stored, remoteDir: normalizeRemoteDir(stored.remoteDir) }
 }
 
 function saveConfig(config: SyncConfig): SyncConfig {
@@ -63,7 +70,7 @@ function saveConfig(config: SyncConfig): SyncConfig {
     url: typeof config.url === 'string' ? config.url.trim() : '',
     username: typeof config.username === 'string' ? config.username.trim() : '',
     password: typeof config.password === 'string' ? config.password : '',
-    remoteDir: typeof config.remoteDir === 'string' ? config.remoteDir.trim() : ''
+    remoteDir: normalizeRemoteDir(config.remoteDir)
   }
   writeJson(CONFIG_PATH, normalized)
   return normalized
