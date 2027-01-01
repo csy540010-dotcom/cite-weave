@@ -806,6 +806,16 @@ declare global {
       syncUpload: (entries: Record<string, string>) => Promise<SyncUploadResult>
       syncDownload: () => Promise<SyncDownloadResult>
       syncStatus: () => Promise<SyncStatus>
+      syncRemoteGet: () => Promise<{
+        ok: boolean
+        exists: boolean
+        file?: unknown
+        error?: string
+      }>
+      syncRemotePut: (
+        file: unknown
+      ) => Promise<{ ok: boolean; uploadedAt?: string; bytes?: number; error?: string }>
+      syncPrompt: (options: { title?: string; message?: string; detail?: string }) => Promise<boolean>
       communityPoolGetConfig: () => Promise<CommunityPoolConfig>
       communityPoolSetConfig: (config: Partial<CommunityPoolConfig>) => Promise<CommunityPoolConfig>
       communityPoolTest: (config?: Partial<CommunityPoolConfig>) => Promise<CommunityPoolTestResult>

@@ -2,7 +2,7 @@
  * 官方「重排」中继服务（可嵌入桌面端本机运行，也可独立部署为官方服务）。
  *
  * 职责边界（对应方案 A）：
- * - 账号、设备配对、重排次数账本、任务队列、结果缓存；
+ * - 账号、设备配对、发送次数账本（发送即扣，取消/失败/超时退回）、任务队列、结果缓存；
  * - 只做任务与文件的「中转」：PDF 与重排结果按任务暂存，完成后即删除 PDF 原文件，
  *   重排结果只留给账号自己的设备下载（不写入 WebDAV 同步目录，避免绕过计费）；
  * - 不包含任何大模型调用，重排计算由接单的桌面端本地完成。
@@ -40,6 +40,8 @@ const RUNNING_STALE_MS = 5 * 60 * 1000
 const ONLINE_WINDOW_MS = 25 * 1000
 const DEFAULT_FREE_GRANT = 10
 const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
+/** 排队/待上传任务 24 小时没有进展视为放弃，退回发送次数。 */
+const QUEUED_TTL_MS = 24 * 60 * 60 * 1000
 
 type AccountRecord = {
   id: string
@@ -213,37 +215,58 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
       if (entry.accountId !== accountId) continue
       if (entry.kind === 'grant') granted += entry.amount
       else if (entry.kind === 'consume') used += Math.abs(entry.amount)
+      else if (entry.kind === 'refund') used -= Math.abs(entry.amount)
     }
-    // 进行中的任务（排队/重排/等待确认）各预留 1 次，避免并发任务透支
-    const held = Object.values(db.jobs).filter(
-      (j) =>
-        j.accountId === accountId &&
-        !j.charged &&
-        (j.status === 'queued' || j.status === 'source_ready' || j.status === 'running' || j.status === 'preview_ready')
-    ).length
-    return { balance: granted - used - held, totalGranted: granted, totalUsed: used, held }
+    if (used < 0) used = 0
+    // 计费口径是「发送次数」：任务一发送（创建）就先扣 1 次并计入 used；
+    // 预览不满意取消、重排失败、或超时未确认都会原路退回（记 refund，used 减少）。
+    // held 仅为兼容旧客户端保留，恒为 0。
+    return { balance: granted - used, totalGranted: granted, totalUsed: used, held: 0 }
   }
 
-  /** 清理超时未确认的预览任务（不扣次数、删除结果） */
+  /** 清理超时未确认的预览（退回发送次数、删除结果）与超时未执行的排队任务（退回发送次数）。 */
   const expirePreviews = (accountId?: string): boolean => {
     let changed = false
     const now = Date.now()
     for (const job of Object.values(db.jobs)) {
       if (accountId && job.accountId !== accountId) continue
-      if (job.status !== 'preview_ready') continue
-      const at = job.finishedAt ? Date.parse(job.finishedAt) : 0
-      if (!at || now - at < PREVIEW_TTL_MS) continue
-      job.status = 'canceled'
-      job.error = '预览超时已自动取消，未扣次数。'
-      job.updatedAt = nowIso()
-      if (!db.cache[cacheKey(job.accountId, job.fileHash)]) {
+      if (job.status === 'preview_ready') {
+        const at = job.finishedAt ? Date.parse(job.finishedAt) : 0
+        if (!at || now - at < PREVIEW_TTL_MS) continue
+        job.status = 'canceled'
+        job.error = '预览超时已自动取消，已退回 1 次发送次数。'
+        job.updatedAt = nowIso()
+        if (job.charged) {
+          addLedger(job.accountId, 'refund', 1, job.id, `预览超时退回：${job.title}`)
+          job.charged = false
+        }
+        if (!db.cache[cacheKey(job.accountId, job.fileHash)]) {
+          try {
+            rmSync(resultPath(job.accountId, job.fileHash), { force: true })
+          } catch {
+            // ignore
+          }
+        }
+        changed = true
+        continue
+      }
+      if (job.status === 'queued' || job.status === 'source_ready') {
+        const at = Date.parse(job.createdAt)
+        if (!at || now - at < QUEUED_TTL_MS) continue
+        job.status = 'canceled'
+        job.error = '任务超时未执行，已退回 1 次发送次数。'
+        job.updatedAt = nowIso()
+        if (job.charged) {
+          addLedger(job.accountId, 'refund', 1, job.id, `任务超时退回：${job.title}`)
+          job.charged = false
+        }
         try {
-          rmSync(resultPath(job.accountId, job.fileHash), { force: true })
+          rmSync(blobPath(job.id), { force: true })
         } catch {
           // ignore
         }
+        changed = true
       }
-      changed = true
     }
     return changed
   }
@@ -431,7 +454,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             createdAt: nowIso()
           }
           db.accounts[record.id] = record
-          if (freeGrant > 0) addLedger(record.id, 'grant', freeGrant, undefined, '新用户免费重排额度')
+          if (freeGrant > 0) addLedger(record.id, 'grant', freeGrant, undefined, '新用户免费发送次数')
           const token = issueToken(record.id)
           saveDb()
           sendJson(res, 200, { token, account: publicAccount(record), quota: quotaOf(record.id) })
@@ -619,7 +642,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             return
           }
           expirePreviews(account.id)
-          // 缓存命中：同一账号、同一文件指纹、同一引擎版本，直接返回历史结果，不扣次数
+          // 缓存命中：同一账号、同一文件指纹的历史结果直接复用，不再发送、不扣次数
           const cached = db.cache[cacheKey(account.id, fileHash)]
           if (cached) {
             const result = readResultFile(account.id, fileHash)
@@ -648,7 +671,8 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
           if (quota.balance <= 0) {
             sendJson(res, 402, {
               error: 'QUOTA_EXHAUSTED',
-              message: '重排次数已用完（或正被进行中的任务预留）。目前处于免费体验期，确认重排结果时才会扣次数，取消不扣。',
+              message:
+                '发送次数已用完。每次发送重排先扣 1 次发送次数，预览结果不满意取消时会退回。目前处于免费体验期，新账号赠送发送次数。',
               quota
             })
             return
@@ -664,11 +688,13 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             pages,
             engine,
             status: 'queued',
-            charged: false,
+            // 发送即扣 1 次「发送次数」；预览不满意取消 / 失败 / 超时会退回
+            charged: true,
             createdAt: now,
             updatedAt: now
           }
           db.jobs[job.id] = job
+          addLedger(account.id, 'consume', -1, job.id, `发送重排：${title}`)
           saveDb()
           sendJson(res, 200, { job: publicJob(job), quota: quotaOf(account.id) })
           return
@@ -764,7 +790,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
               }
             }
             saveResultFile(account.id, result)
-            // 预览阶段：先不写缓存、不扣次数；等手机端确认后再记账并写入缓存
+            // 发送时已扣 1 次发送次数；结果回传进入预览，确认后保留并写入缓存，取消 / 不满意会退回
             job.status = 'preview_ready'
             job.engineVersion = result.engine
             job.finishedAt = nowIso()
@@ -794,7 +820,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             return
           }
 
-          // 手机预览后点「确认」：此时才正式扣 1 次并写入缓存
+          // 手机预览后点「确认」：保留发送时已扣的 1 次发送次数，并写入缓存（以后再看不再扣）
           if (action === 'confirm' && method === 'POST') {
             if (job.status === 'done' && job.charged) {
               sendJson(res, 200, { ok: true, job: publicJob(job), quota: quotaOf(account.id), alreadyConfirmed: true })
@@ -803,21 +829,27 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             if (job.status !== 'preview_ready') {
               sendJson(res, 409, {
                 error: 'BAD_STATE',
-                message: job.status === 'canceled' ? '任务已取消，无法确认。' : '重排尚未完成，无法确认。',
+                message:
+                  job.status === 'canceled'
+                    ? '任务已取消（发送次数已退回），无法确认。'
+                    : '重排尚未完成，无法确认。',
                 job: publicJob(job)
               })
               return
             }
             const result = readResultFile(account.id, job.fileHash)
             if (!result) {
-              sendJson(res, 404, { error: 'NO_RESULT', message: '重排结果已失效，请重新重排。' })
+              sendJson(res, 404, { error: 'NO_RESULT', message: '重排结果已失效，请重新发送重排。' })
               return
             }
             job.status = 'done'
-            job.charged = true
+            if (!job.charged) {
+              // 兼容升级前创建、发送时未扣费的任务：确认时补记一次发送
+              job.charged = true
+              addLedger(account.id, 'consume', -1, job.id, `发送重排：${job.title}`)
+            }
             job.finishedAt = job.finishedAt ?? nowIso()
             job.updatedAt = nowIso()
-            addLedger(account.id, 'consume', -1, job.id, `重排确认：${job.title}`)
             db.cache[cacheKey(account.id, job.fileHash)] = {
               engineVersion: result.engine,
               createdAt: job.updatedAt,
@@ -868,13 +900,14 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             if (job.charged) {
               addLedger(account.id, 'refund', 1, job.id, `取消重排退回：${job.title}`)
               job.charged = false
+              job.error = '已取消，1 次发送次数已退回。'
             }
             try {
               rmSync(blobPath(job.id), { force: true })
             } catch {
               // ignore
             }
-            // 预览阶段取消：不扣次数，删除未确认的结果文件
+            // 预览阶段取消：退回发送次数并删除未确认的结果文件
             if (wasPreview && !db.cache[cacheKey(job.accountId, job.fileHash)]) {
               try {
                 rmSync(resultPath(job.accountId, job.fileHash), { force: true })
@@ -912,7 +945,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
               if (job.status === 'failed' && job.charged) {
                 addLedger(account.id, 'refund', 1, job.id, `重排超时退回：${job.title}`)
                 job.charged = false
-                job.error = '重排超时，已退回次数。'
+                job.error = '重排超时，已退回 1 次发送次数。'
               }
             }
           }

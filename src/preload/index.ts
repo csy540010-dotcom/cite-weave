@@ -574,6 +574,18 @@ const api = {
     ipcRenderer.invoke('sync:upload', entries),
   syncDownload: (): Promise<SyncDownloadResult> => ipcRenderer.invoke('sync:download'),
   syncStatus: (): Promise<SyncStatus> => ipcRenderer.invoke('sync:status'),
+  syncRemoteGet: (): Promise<{
+    ok: boolean
+    exists: boolean
+    file?: unknown
+    error?: string
+  }> => ipcRenderer.invoke('sync:remote-get'),
+  syncRemotePut: (
+    file: unknown
+  ): Promise<{ ok: boolean; uploadedAt?: string; bytes?: number; error?: string }> =>
+    ipcRenderer.invoke('sync:remote-put', file),
+  syncPrompt: (options: { title?: string; message?: string; detail?: string }): Promise<boolean> =>
+    ipcRenderer.invoke('sync:prompt', options),
 
   // 社区共享池：把社区上传内容写到共享 WebDAV 目录，供所有配置了同一目录的用户同步看到
   communityPoolGetConfig: (): Promise<CommunityPoolConfig> =>

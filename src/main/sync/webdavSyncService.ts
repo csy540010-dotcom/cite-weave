@@ -1,4 +1,4 @@
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type {
@@ -266,6 +266,82 @@ async function download(): Promise<SyncDownloadResult> {
   }
 }
 
+// ---------------- 同步 v2（启动检测 / 条目级合并用）：原样读写远端 JSON 文件 ----------------
+
+type RemoteGetResult = { ok: boolean; exists: boolean; file?: unknown; error?: string }
+type RemotePutResult = { ok: boolean; uploadedAt?: string; bytes?: number; error?: string }
+type SyncPromptOptions = { title?: string; message?: string; detail?: string }
+
+async function getRemoteFile(): Promise<RemoteGetResult> {
+  const config = getConfig()
+  try {
+    assertCredentials(config)
+    const base = normalizeBaseUrl(config.url)
+    const dirUrl = buildDirUrl(base, remoteDirSegments(config.remoteDir))
+    const response = await davRequest('GET', `${dirUrl}${REMOTE_FILE_NAME}`, config)
+    if (response.status === 404) return { ok: true, exists: false }
+    if (!response.ok) throw new Error(`读取云端同步文件失败（HTTP ${response.status}）`)
+    const text = await response.text()
+    let file: unknown
+    try {
+      file = JSON.parse(text)
+    } catch {
+      throw new Error('云端同步文件不是合法 JSON')
+    }
+    return { ok: true, exists: true, file }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    recordError(message)
+    return { ok: false, exists: false, error: message }
+  }
+}
+
+async function putRemoteFile(file: unknown): Promise<RemotePutResult> {
+  const config = getConfig()
+  try {
+    assertCredentials(config)
+    if (!file || typeof file !== 'object') throw new Error('同步数据为空。')
+    const base = normalizeBaseUrl(config.url)
+    const segments = remoteDirSegments(config.remoteDir)
+    const dirUrl = await ensureRemoteDir(config, base, segments)
+    const body = JSON.stringify(file)
+    const response = await davRequest(
+      'PUT',
+      `${dirUrl}${REMOTE_FILE_NAME}`,
+      config,
+      { 'Content-Type': 'application/json; charset=utf-8' },
+      body
+    )
+    if (!response.ok && response.status !== 201 && response.status !== 204) {
+      throw new Error(`上传同步文件失败（HTTP ${response.status}）`)
+    }
+    const uploadedAt = new Date().toISOString()
+    recordSuccess('lastUploadAt', uploadedAt)
+    return { ok: true, uploadedAt, bytes: Buffer.byteLength(body, 'utf8') }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    recordError(message)
+    return { ok: false, error: message }
+  }
+}
+
+/** 启动同步确认框：两端同一套文案与按钮（取消 / 确定）。返回 true 表示用户点了「确定」。 */
+async function promptSync(options: SyncPromptOptions): Promise<boolean> {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  const opts: Electron.MessageBoxOptions = {
+    type: 'question',
+    buttons: ['取消', '确定'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: options.title || '发现更新',
+    message: options.message || '检测到新的同步数据，是否立即同步？',
+    detail: options.detail || ''
+  }
+  const result = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+  return result.response === 1
+}
+
 export function registerSyncHandlers(): void {
   ipcMain.handle('sync:get-config', () => getConfig())
   ipcMain.handle('sync:set-config', (_event, config: SyncConfig) => saveConfig(config))
@@ -276,4 +352,7 @@ export function registerSyncHandlers(): void {
   )
   ipcMain.handle('sync:download', async () => download())
   ipcMain.handle('sync:status', () => getStatus())
+  ipcMain.handle('sync:remote-get', async () => getRemoteFile())
+  ipcMain.handle('sync:remote-put', async (_event, file: unknown) => putRemoteFile(file))
+  ipcMain.handle('sync:prompt', async (_event, options: SyncPromptOptions) => promptSync(options ?? {}))
 }

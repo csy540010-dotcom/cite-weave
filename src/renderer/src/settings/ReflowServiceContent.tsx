@@ -15,10 +15,10 @@ const JOB_STATUS_TEXT: Record<string, string> = {
   queued: '等待上传',
   source_ready: '排队中（等待电脑接单）',
   running: '电脑正在重排',
-  preview_ready: '待手机确认（未扣次数）',
-  done: '已完成（已扣次数）',
-  failed: '失败',
-  canceled: '已取消'
+  preview_ready: '待手机预览（已扣发送次数，可退回）',
+  done: '已完成（保留本次发送次数）',
+  failed: '失败（已退回发送次数）',
+  canceled: '已取消（已退回发送次数）'
 }
 
 function formatTime(value?: string): string {
@@ -148,7 +148,7 @@ export default function ReflowServiceContent(): React.JSX.Element {
       setState(next)
       setPassword('')
       await refresh(true)
-      setNotice({ kind: 'ok', text: kind === 'login' ? '登录成功。' : '注册成功，已赠送免费重排次数。' })
+      setNotice({ kind: 'ok', text: kind === 'login' ? '登录成功。' : '注册成功，已赠送免费发送次数。' })
     })
   }
 
@@ -194,9 +194,9 @@ export default function ReflowServiceContent(): React.JSX.Element {
         </div>
         <p className="reflow-desc">
           手机端「重排」由这台电脑计算：安卓把 PDF 派给电脑，电脑用内置的版面分析引擎重排成连续文字流（含图表内嵌与公式 LaTeX）再回传。
-          重排完成后先回传预览，手机点「确认」才扣 1 次，点「取消」不扣次数。目前为免费体验期，新账号赠送重排次数。
+          计费口径是「发送次数」：每次发送重排先扣 1 次（本地或云端引擎都一样），生成预览后如果结果不满意点「取消」，这 1 次会原路退回；点「确认」才保留，同一篇文献确认后再读命中缓存、不再扣次数。预览 24 小时未确认会自动取消并退回。目前为免费体验期，新账号赠送发送次数。
           手机发起时可选择「本地引擎」（不调用大模型、不花额度）或「AI 增强」（复用这台电脑的 AI：已登录的 Codex / Claude CLI，或「设置 → AI」里配置的云端模型）。
-          只有 PDF 版面重构会消耗次数；文章库里的文章本身已是文字流，不经过重排、也不消耗次数。
+          只有 PDF 版面重构会消耗发送次数；文章库里的文章本身已是文字流，不经过重排、也不消耗次数。
         </p>
 
         <div className="settings-ai-row">
@@ -267,8 +267,7 @@ export default function ReflowServiceContent(): React.JSX.Element {
                         : `${state.displayName || state.account}${state.account ? `（${state.account}）` : ''}`}
                     </span>
                     <span className="reflow-quota">
-                      剩余重排次数：<b>{state.quota?.balance ?? 0}</b>
-                      {state.quota?.held ? `（进行中预留 ${state.quota.held} 次）` : ''}
+                      剩余发送次数：<b>{state.quota?.balance ?? 0}</b>
                       {typeof state.freeGrant === 'number' ? `（新账号赠送 ${state.freeGrant} 次）` : ''}
                     </span>
                     <span className={state.aiSummary ? 'reflow-ok' : 'reflow-hint'}>

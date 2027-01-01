@@ -12,7 +12,7 @@ import type { ReflowBlock, ReflowBlockType, ReflowFigure, ReflowResult } from '.
 import { detectPageFigures } from './figures.ts'
 import { formulaLinesToLatex, latexToHtml } from './latex.ts'
 
-export const LOCAL_ENGINE_VERSION = 'local-layout-v2'
+export const LOCAL_ENGINE_VERSION = 'local-layout-v3'
 
 type PdfTextItem = {
   str?: string
@@ -63,8 +63,13 @@ const CJK = /[\u3400-\u9fff\uf900-\ufaff]/
 const MATH_CHARS = /[=+\-−×÷±∑∫∏√≤≥≈≠∞∂∇αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ^_<>]/
 const SENTENCE_END = /[.!?。！？:：]$/
 const HEADING_NUM = /^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s+(\S.*)$/
-const HEADING_CN =
-  /^(摘\s*要|关\s*键\s*词|Abstract|Key\s*words?|引\s*言|前\s*言|结\s*论|参\s*考\s*文\s*献|References|致\s*谢|附\s*录|[一二三四五六七八九十]+[、.．]\s*\S)/i
+const HEADING_CN = /^(摘\s*要|关\s*键\s*词|Abstract|Key\s*words?)\s*[：:]?$/i
+const HEADING_CN_SECTION =
+  /^(引\s*言|前\s*言|结\s*论|参\s*考\s*文\s*献|References|致\s*谢|附\s*录)(\s*[（(][^）)]{1,24}[）)])?\s*$/i
+const HEADING_CN_NUM = /^[一二三四五六七八九十]+[、.．]\s*\S.{0,28}$/
+/** 正文里常见的英文停用词：出现即说明这行是解释性文字，不是公式 */
+const PROSE_WORDS =
+  /\b(the|and|is|are|was|were|be|been|being|for|of|in|on|at|to|with|as|by|from|or|an|that|this|these|those|has|have|had|not|but|its|their|which|than|then|when|where|while|into|over|under|between|can|may|use|used|using|shown|figure|table|see|also|such|more|most|other|only|very|here|there|however|therefore|thus)\b/i
 const CAPTION_RE = /^(fig(?:ure)?\.?\s*\d+|table\s*[ivxlcdm\d]+|图\s*\d+|表\s*\d+)/i
 const LIST_RE = /^([•·▪◦●○\-–—*]\s+|\(?\d{1,2}[.)]\s+|\(?[a-z][.)]\s+|[①-⑩]\s*)/
 
@@ -248,6 +253,36 @@ function orderPage(segs: Seg[], W: number): Seg[] {
 
 type LineKind = { type: ReflowBlockType; level?: number; isTitle?: boolean }
 
+/** 独立成行的脚注上标 / 引用编号 / TOC 页码等装饰性碎片：不单独成块，也不打断段落合并。 */
+function isDecorativeSeg(seg: Seg, bodySize: number): boolean {
+  if (seg.figure || seg.captionOwner) return false
+  const text = seg.text.trim()
+  if (!text) return false
+  if (/^\d{1,6}$/.test(text)) return true
+  if (/^[\d\s,，*∗†‡§¶+]+$/.test(text) && text.length <= 12) return true
+  if (/^\[[\d\s,，\-–—]+\]$/.test(text)) return true
+  if (/^[(（]\d{1,3}[a-z]?[)）]$/.test(text)) return true
+  if (
+    seg.size < bodySize * 0.86 &&
+    text.length <= 12 &&
+    /^[\d\s\[\]()（）\-–—,.;:*∗†‡§¶+a-zA-Z]{1,12}$/.test(text)
+  ) {
+    return true
+  }
+  return false
+}
+
+/** 数学碎片（单字母变量、∑/max 片段等）不能当标题。 */
+function looksLikeMathFragment(text: string): boolean {
+  if (/[\u3400-\u9fff]/.test(text)) return false
+  if (/[∑∫∏√∂∇≤≥≈≠∞=+\-−×÷±^_]/.test(text)) return true
+  if (/^[)\]）】.,;:、]/.test(text)) return true
+  const latinWords = text.match(/[A-Za-z]{3,}/g) ?? []
+  if (/^[IVXLCDM]+(?:\s*\/\s*[IVXLCDM]+)*$/.test(text.trim())) return true
+  const hasVowelWord = latinWords.some((word) => /[aeiouyAEIOUY]/.test(word))
+  return !hasVowelWord
+}
+
 function classifyLine(seg: Seg, bodySize: number, pageNo: number): LineKind {
   const text = seg.text.trim()
   const len = text.length
@@ -259,41 +294,60 @@ function classifyLine(seg: Seg, bodySize: number, pageNo: number): LineKind {
   }
   // 图表题注
   if (CAPTION_RE.test(text) && len <= 320) return { type: 'caption' }
-  // 公式：数学符号密度高，且不能是带大量英文单词的正文句
+  // 公式：数学符号密度高；带解释性中文、英文停用词或句子标点的行一律当正文
+  const cjkCount = (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length
   const mathCount = (text.match(new RegExp(MATH_CHARS.source, 'g')) ?? []).length
   const alnum = (text.match(/[A-Za-z0-9\u3400-\u9fff]/g) ?? []).length
   const wordCount = (text.match(/[A-Za-z]{3,}/g) ?? []).length
   const mathRatio = mathCount / Math.max(1, alnum + mathCount)
   const hasEquation = /[=≈≤≥≠]/.test(text)
   if (
-    len <= 110 &&
-    ((hasEquation && wordCount <= 2) ||
-      (mathCount >= 3 && mathRatio >= 0.28 && wordCount <= 3) ||
-      (mathCount >= 2 && mathRatio >= 0.2 && wordCount <= 1))
+    len <= 100 &&
+    cjkCount <= 2 &&
+    wordCount <= 2 &&
+    !PROSE_WORDS.test(text) &&
+    ((hasEquation && mathCount >= 1 && mathRatio >= 0.18) ||
+      (mathCount >= 3 && mathRatio >= 0.3 && wordCount <= 2) ||
+      (mathCount >= 2 && mathRatio >= 0.24 && wordCount <= 1 && len <= 60))
   ) {
     return { type: 'formula' }
   }
-  // 章节编号标题
+  // 章节编号标题（正文里以数字开头的叙述句带逗号/句号，不算标题）
   const numMatch = text.match(HEADING_NUM)
-  if (numMatch && len <= 90 && !/[。.!?]$/.test(text)) {
+  if (numMatch && len <= 90 && !/[。.!?]$/.test(text) && !/[，,；;]/.test(text)) {
     const dots = (numMatch[1].match(/\./g) ?? []).length
     const titleCase = /^[A-Z\u4e00-\u9fff]/.test(numMatch[2])
-    if (ratio >= 1.02 || (titleCase && dots <= 2 && len <= 48)) {
+    if ((ratio >= 1.02 && !looksLikeMathFragment(text)) || (titleCase && dots <= 2 && len <= 48)) {
       return { type: 'heading', level: Math.min(3, dots + 1) }
     }
   }
-  // 摘要 / 参考文献 / 中文序号标题
-  if (HEADING_CN.test(text) && len <= 60) {
+  // 摘要 / 关键词 / 引言 / 参考文献 等短标题（「摘要：正文……」这类整段不算标题）
+  if (
+    (HEADING_CN.test(text) && len <= 16) ||
+    (HEADING_CN_SECTION.test(text) && len <= 44) ||
+    (HEADING_CN_NUM.test(text) && len <= 40 && !/[，,。；;]/.test(text))
+  ) {
     return { type: 'heading', level: 1 }
   }
-  // 字号明显大于正文的短行（以句号/逗号收尾的、居中的声明/版权块不算标题）
+  // 字号明显大于正文的短行（以句号/逗号收尾的、居中的声明/版权块、公式碎片都不算标题）
   const center = (seg.x0 + seg.x1) / 2
   const centered = Math.abs(center - seg.pageW / 2) < seg.pageW * 0.045 && seg.x0 > seg.pageW * 0.1
-  if (ratio >= 1.14 && len <= 120 && !/[.。;；,，]$/.test(text) && !centered) {
+  if (
+    ratio >= 1.14 &&
+    len <= 120 &&
+    !/[.。;；,，]$/.test(text) &&
+    !centered &&
+    !looksLikeMathFragment(text)
+  ) {
     return { type: 'heading', level: ratio >= 1.4 ? 1 : 2 }
   }
-  // 全大写短行
-  if (/^[A-Z][A-Z\s\d\-:&/]{3,60}$/.test(text) && len <= 60) {
+  // 全大写短行（至少含一个带元音的完整单词，避免把「A A I I」这类字母碎片当标题）
+  if (
+    /^[A-Z][A-Z\s\d\-:&/]{3,60}$/.test(text) &&
+    len <= 60 &&
+    looksLikeMathFragment(text) === false &&
+    (text.match(/[A-Za-z]{3,}/g) ?? []).some((word) => /[AEIOUY]/.test(word))
+  ) {
     return { type: 'heading', level: 2 }
   }
   // 列表项
@@ -376,6 +430,8 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           log: process.env.REFLOW_DEBUG ? (message) => console.log(message) : undefined
         })
         for (const fig of figures) {
+          // 首页顶部的期刊 logo / 横幅不算图表
+          if (pageNo === 1 && fig.region.y1 < H * 0.2 && fig.region.y1 - fig.region.y0 < H * 0.14) continue
           let best: Seg | undefined
           let bestDist = Infinity
           for (const seg of segs) {
@@ -438,6 +494,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
     if (!bestWeight || bodySize <= 0) bodySize = 10
     if (process.env.REFLOW_DEBUG) console.log('[reflow] bodySize', bodySize, 'hist', [...sizeHist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5))
 
+    // 去掉独立成行的脚注上标 / 引用编号 / TOC 页码，避免打断段落
+    const visiblePages = cleaned.map((segs) => segs.filter((seg) => !isDecorativeSeg(seg, bodySize)))
+
     const blocks: ReflowBlock[] = []
     let titleText = ''
     type Draft = {
@@ -454,6 +513,8 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
     }
     let cur: Draft | null = null
     let seq = 0
+    /** 首页目录页（CONTENTS）：页码数字已被剔除，剩下的目录条目标题不再重复输出 */
+    let tocPage: number | null = null
 
     const flush = (): void => {
       if (!cur) return
@@ -494,7 +555,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
       cur = null
     }
 
-    for (const segs of cleaned) {
+    for (const segs of visiblePages) {
       const ordered = orderPage(segs, segs[0]?.pageW ?? 595)
       for (const seg of ordered) {
         if (seg.captionOwner) continue
@@ -518,6 +579,12 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
         const kind = classifyLine(seg, bodySize, seg.page)
 
         if (kind.type === 'heading') {
+          if (/^(contents|目\s*录)$/i.test(text) && seg.page === 1) {
+            tocPage = seg.page
+          } else if (tocPage === seg.page) {
+            // 目录条目跳过；遇到正文段落后由段落分支解除
+            continue
+          }
           // 连续的同级标题行合并（多行标题）
           if (
             cur &&
@@ -649,6 +716,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           }
         }
         flush()
+        if (tocPage === seg.page && text.length > 60) tocPage = null
         cur = {
           type: 'paragraph',
           text,

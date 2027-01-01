@@ -1,29 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type {
-  SyncConfig,
-  SyncDownloadResult,
-  SyncStatus,
-  SyncTestResult
-} from '../../../shared/syncTypes'
-import { buildSyncSnapshot, resolveRestoredEntries } from './syncSnapshot'
+import { useCallback, useEffect, useState } from 'react'
+import type { SyncConfig, SyncStatus, SyncTestResult } from '../../../shared/syncTypes'
+import { readDesktopSyncMeta, runDesktopSync, type SyncTrigger } from './startupSync'
 import './sync.css'
 
 const NUTSTORE_URL = 'https://dav.jianguoyun.com/dav/'
 const NUTSTORE_SITE = 'https://www.jianguoyun.com/'
 const NUTSTORE_APP_PASSWORD_HELP = 'https://help.jianguoyun.com/?p=2064'
 const DEFAULT_REMOTE_DIR = 'CiteWeave'
-
-/** 收集本应用写入 localStorage 的键值快照（citeweave-* 与 citeweave.*）。 */
-function collectEntries(): Record<string, string> {
-  const entries: Record<string, string> = {}
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index)
-    if (!key || !key.startsWith('citeweave')) continue
-    const value = localStorage.getItem(key)
-    if (value !== null) entries[key] = value
-  }
-  return entries
-}
 
 function formatTime(iso?: string): string {
   if (!iso) return '—'
@@ -33,7 +16,7 @@ function formatTime(iso?: string): string {
 }
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
-type Busy = 'save' | 'test' | 'upload' | 'download' | null
+type Busy = 'save' | 'test' | SyncTrigger | null
 
 export default function SyncPage() {
   const [config, setConfig] = useState<SyncConfig>({
@@ -45,11 +28,12 @@ export default function SyncPage() {
     remoteDir: DEFAULT_REMOTE_DIR
   })
   const [status, setStatus] = useState<SyncStatus | null>(null)
+  const [localMeta, setLocalMeta] = useState(() => readDesktopSyncMeta())
   const [notice, setNotice] = useState<Notice>(null)
   const [busy, setBusy] = useState<Busy>(null)
-  const autoRan = useRef(false)
 
   const refreshStatus = useCallback(async () => {
+    setLocalMeta(readDesktopSyncMeta())
     try {
       setStatus(await window.api.syncStatus())
     } catch {
@@ -57,32 +41,29 @@ export default function SyncPage() {
     }
   }, [])
 
-  const doUpload = useCallback(async () => {
-    setBusy('upload')
-    setNotice(null)
-    try {
-      // 上传前剔除 AI Key 等凭据字段：同步文件里不含明文密钥。
-      const result = await window.api.syncUpload(buildSyncSnapshot(collectEntries()))
-      setNotice({ kind: result.ok ? 'ok' : 'error', text: result.message })
-      await refreshStatus()
-    } catch (error) {
-      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '上传失败' })
-    } finally {
-      setBusy(null)
-    }
-  }, [refreshStatus])
+  const runSync = useCallback(
+    async (trigger: SyncTrigger) => {
+      setBusy(trigger)
+      setNotice(null)
+      try {
+        const result = await runDesktopSync(trigger)
+        setNotice({ kind: result.ok ? 'ok' : 'error', text: result.message || (result.ok ? '同步完成' : '同步失败') })
+        await refreshStatus()
+      } catch (error) {
+        setNotice({ kind: 'error', text: error instanceof Error ? error.message : '同步失败' })
+      } finally {
+        setBusy(null)
+      }
+    },
+    [refreshStatus]
+  )
 
   useEffect(() => {
     let alive = true
     void (async () => {
       try {
         const loaded = await window.api.syncGetConfig()
-        if (!alive) return
-        setConfig(loaded)
-        if (loaded.enabled && loaded.url && loaded.username && loaded.password && !autoRan.current) {
-          autoRan.current = true
-          await doUpload()
-        }
+        if (alive) setConfig(loaded)
       } catch {
         // 配置读取失败时保留默认表单
       }
@@ -91,7 +72,7 @@ export default function SyncPage() {
     return () => {
       alive = false
     }
-  }, [doUpload, refreshStatus])
+  }, [refreshStatus])
 
   const update = (patch: Partial<SyncConfig>) => setConfig((prev) => ({ ...prev, ...patch }))
 
@@ -130,38 +111,13 @@ export default function SyncPage() {
     }
   }
 
-  const handleDownload = async () => {
-    setBusy('download')
-    setNotice(null)
-    try {
-      const result: SyncDownloadResult = await window.api.syncDownload()
-      if (result.ok && result.data) {
-        // 远程快照不含 AI Key：恢复时保留本机密钥，避免下载后把本机 AI 配置清空。
-        const restored = resolveRestoredEntries(result.data, (key) => localStorage.getItem(key))
-        const count = Object.keys(restored).length
-        for (const [key, value] of Object.entries(restored)) {
-          localStorage.setItem(key, value)
-        }
-        setNotice({ kind: 'ok', text: `下载成功，已恢复 ${count} 项数据，正在重新加载…` })
-        window.setTimeout(() => window.location.reload(), 800)
-      } else {
-        setNotice({ kind: 'error', text: result.message })
-      }
-      await refreshStatus()
-    } catch (error) {
-      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '下载失败' })
-    } finally {
-      setBusy(null)
-    }
-  }
-
   const locked = busy !== null
   const statusRows: Array<[string, string]> = [
-    ['配置状态', status?.configured ? '已配置' : '未配置'],
-    ['自动同步', status?.enabled ? '已开启' : '已关闭'],
-    ['上次同步', formatTime(status?.lastSyncAt)],
-    ['上次上传', formatTime(status?.lastUploadAt)],
-    ['上次下载', formatTime(status?.lastDownloadAt)]
+    ['本机设备', localMeta.deviceName],
+    ['上次同步', formatTime(localMeta.lastSyncAt)],
+    ['同步版本', localMeta.lastRev > 0 ? `v${localMeta.lastRev}` : '—'],
+    ['待同步改动', localMeta.pendingCount > 0 ? `${localMeta.pendingCount} 项` : '无'],
+    ['自动同步', status?.enabled ? '已开启' : '已关闭']
   ]
 
   return (
@@ -245,7 +201,7 @@ export default function SyncPage() {
                     checked={config.enabled}
                     onChange={(event) => update({ enabled: event.target.checked })}
                   />
-                  开启后打开同步页自动上传
+                  开启后每次启动自动检测云端更新，有更新才跳框提示同步
                 </label>
               </div>
             </div>
@@ -258,11 +214,11 @@ export default function SyncPage() {
             <button className="sync-btn" disabled={locked} onClick={() => void handleTest()}>
               {busy === 'test' ? '测试中…' : '测试连接'}
             </button>
-            <button className="sync-btn primary" disabled={locked} onClick={() => void doUpload()}>
-              {busy === 'upload' ? '上传中…' : '立即上传'}
+            <button className="sync-btn primary" disabled={locked} onClick={() => void runSync('upload')}>
+              {busy === 'upload' ? '同步中…' : '立即同步'}
             </button>
-            <button className="sync-btn" disabled={locked} onClick={() => void handleDownload()}>
-              {busy === 'download' ? '下载中…' : '立即下载'}
+            <button className="sync-btn" disabled={locked} onClick={() => void runSync('download')}>
+              {busy === 'download' ? '同步中…' : '从云端同步'}
             </button>
           </div>
 
@@ -283,7 +239,10 @@ export default function SyncPage() {
               ))}
             </div>
             {status?.lastError && <div className="sync-notice error">{status.lastError}</div>}
-            <div className="sync-hint">坚果云密码请填写应用密码 · 配置仅本地保存 · 同步内容不含 AI 密钥</div>
+            <div className="sync-hint">
+              电脑端与安卓端共用同一份云端文件，启动时发现另一端有新数据才会跳框；点「确定」按条目合并（后改者生效，删除同步到回收站）。
+              坚果云密码请填写应用密码 · 配置仅本地保存 · 同步内容不含 AI 密钥与网盘密码
+            </div>
           </div>
           {config.provider === 'nutstore' && (
             <div className="sync-nutstore">

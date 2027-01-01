@@ -120,6 +120,7 @@ const DesktopLauncherPanel = lazy(() => import('./launcher/DesktopLauncherPanel'
 const CitationWorkbench = lazy(() => import('./citation/CitationWorkbench'))
 const SettingsPage = lazy(() => import('./settings/SettingsPage'))
 import { loadTranslationSettings } from './settings/translationConfig'
+import { runDesktopSync } from './sync/startupSync'
 import type { CitationMetric, MetadataInfo } from './library/metadataTypes'
 import { mergeMetadataResult } from './library/metadataMerge'
 import {
@@ -1251,6 +1252,18 @@ function measureMaxDetailWidth(minWidth: number): number {
 
 function App() {
   const [activeItem, setActiveItem] = useState('library')
+  // 启动同步检测：与安卓端同一套逻辑 —— 仅在云端有另一端推送的新版本时跳框，点「确定」才合并并推送。
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      void runDesktopSync('startup').catch(() => undefined)
+    }, 1500)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [])
   // 随记快捷键兜底（全局快捷键由主进程注册，软件内外均生效；这里保证注册失败时软件内也能唤出）。
   useEffect(() => {
     const onQuickNoteKey = (event: KeyboardEvent) => {

@@ -89,7 +89,10 @@ export interface ReflowJob {
   error?: string
   /** 所选引擎（缺省为 local） */
   engine?: ReflowEngineMode
-  /** 是否已扣重排次数：预览阶段为 false，手机点「确认」后才变为 true；失败/取消不扣 */
+  /**
+   * 是否已扣 1 次「发送次数」：任务发送（创建）时就先扣并记为 true；
+   * 预览结果不满意取消、重排失败或超时会退回并变回 false。
+   */
   charged: boolean
   engineVersion?: string
   createdAt: string
@@ -99,11 +102,11 @@ export interface ReflowJob {
 }
 
 export interface ReflowQuota {
-  /** 可用次数（已扣减已确认消耗与预览中预留的次数） */
+  /** 可用发送次数（发送时已扣，取消 / 失败 / 超时会退回） */
   balance: number
   totalGranted: number
   totalUsed: number
-  /** 正在排队/重排/待确认任务预留的次数 */
+  /** 兼容旧客户端保留，恒为 0（发送即扣，不再单独预留） */
   held?: number
 }
 
