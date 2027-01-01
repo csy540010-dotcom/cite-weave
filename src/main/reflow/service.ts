@@ -14,7 +14,9 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { reflowPdf } from './engine'
 import { startRelayServer, type RelayServerHandle } from './relayServer'
+import { describeAiRuntime, runAiEnhance } from './aiEnhance'
 import type {
+  ReflowAiRuntimeConfig,
   ReflowDesktopState,
   ReflowDevice,
   ReflowJob,
@@ -32,6 +34,8 @@ type ServiceConfig = {
   deviceId: string
   deviceName: string
   localAccount: { account: string; password: string } | null
+  /** 渲染层同步过来的 AI 运行时配置（Codex/Claude CLI 或云端模型） */
+  ai: ReflowAiRuntimeConfig | null
 }
 
 const DEFAULT_CONFIG: ServiceConfig = {
@@ -41,7 +45,8 @@ const DEFAULT_CONFIG: ServiceConfig = {
   displayName: '',
   deviceId: '',
   deviceName: '',
-  localAccount: null
+  localAccount: null,
+  ai: null
 }
 
 let config: ServiceConfig = { ...DEFAULT_CONFIG }
@@ -69,6 +74,17 @@ function readConfig(): ServiceConfig {
       localAccount:
         parsed.localAccount && typeof parsed.localAccount.account === 'string'
           ? { account: parsed.localAccount.account, password: String(parsed.localAccount.password ?? '') }
+          : null,
+      ai:
+        parsed.ai &&
+        typeof parsed.ai === 'object' &&
+        (parsed.ai.runtime === 'codex' || parsed.ai.runtime === 'claude' || parsed.ai.runtime === 'builtin')
+          ? {
+              runtime: parsed.ai.runtime,
+              model: typeof parsed.ai.model === 'string' ? parsed.ai.model : undefined,
+              baseURL: typeof parsed.ai.baseURL === 'string' ? parsed.ai.baseURL : undefined,
+              apiKey: typeof parsed.ai.apiKey === 'string' ? parsed.ai.apiKey : undefined
+            }
           : null
     }
   } catch {
@@ -218,6 +234,7 @@ async function startLocalRelay(): Promise<void> {
   const dataDir = join(app.getPath('userData'), 'reflow-relay')
   relay = await startRelayServer({
     dataDir,
+    katexDir: join(app.getAppPath(), 'node_modules', 'katex', 'dist'),
     log: (message) => console.log(message)
   })
   localPort = relay.port
@@ -288,13 +305,28 @@ async function runJob(job: ReflowJob): Promise<void> {
     if (!sourceRes.ok) throw new Error('无法下载任务文件')
     const data = new Uint8Array(await sourceRes.arrayBuffer())
     const assetsDir = join(app.getAppPath(), 'node_modules', 'pdfjs-dist')
-    const result: ReflowResult = await reflowPdf({
+    let result: ReflowResult = await reflowPdf({
       data,
       fileHash: job.fileHash,
       fileName: job.fileName,
       title: job.title,
       assetsDir
     })
+    // AI 增强：手机端选了「AI 增强」时，用电脑上已登录的 Codex/Claude 或已配置的云端模型再整理一遍；
+    // 失败则保留本地规则引擎的结果，不阻断任务。
+    if (job.engine === 'ai') {
+      if (config.ai) {
+        try {
+          result = await runAiEnhance(result, config.ai)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          result = { ...result, engineLabel: `本地规则引擎（AI 增强失败，已回退：${message.slice(0, 80)}）` }
+          lastError = `AI 增强失败，已回退本地：${message}`
+        }
+      } else {
+        result = { ...result, engineLabel: '本地规则引擎（桌面端未配置 AI，已回退本地）' }
+      }
+    }
     const put = await api('PUT', `/api/reflow/jobs/${job.id}/result`, { result })
     if (!put.ok) throw new Error(String(put.data.message ?? '回传重排结果失败'))
     setQuotaFrom(put.data)
@@ -331,7 +363,10 @@ export function getReflowState(): ReflowDesktopState {
     lastError: lastError || undefined,
     lastPollAt: lastPollAt || undefined,
     workerBusy,
-    workerJobTitle: workerJobTitle || undefined
+    workerJobTitle: workerJobTitle || undefined,
+    aiRuntime: config.ai?.runtime,
+    aiAvailable: Boolean(describeAiRuntime(config.ai)),
+    aiSummary: describeAiRuntime(config.ai) || undefined
   }
 }
 
@@ -353,6 +388,27 @@ export async function initReflowService(): Promise<void> {
 
 export function registerReflowHandlers(): void {
   ipcMain.handle('reflow:get-state', () => getReflowState())
+
+  // 渲染层同步「设置 → AI」里的对话运行时配置（Codex/Claude CLI 或内置云端模型），供接单时做 AI 增强
+  ipcMain.handle('reflow:set-ai-config', (_event, payload: unknown) => {
+    const raw = (payload ?? null) as Partial<ReflowAiRuntimeConfig> | null
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      (raw.runtime !== 'codex' && raw.runtime !== 'claude' && raw.runtime !== 'builtin')
+    ) {
+      config.ai = null
+    } else {
+      config.ai = {
+        runtime: raw.runtime,
+        model: typeof raw.model === 'string' ? raw.model.trim() : undefined,
+        baseURL: typeof raw.baseURL === 'string' ? raw.baseURL.trim() : undefined,
+        apiKey: typeof raw.apiKey === 'string' ? raw.apiKey : undefined
+      }
+    }
+    saveConfig()
+    return getReflowState()
+  })
 
   ipcMain.handle('reflow:set-server-url', async (_event, url: unknown) => {
     const value = typeof url === 'string' ? url.trim().replace(/\/+$/, '') : ''

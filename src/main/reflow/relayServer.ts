@@ -21,7 +21,7 @@ import {
   statSync,
   createReadStream
 } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { networkInterfaces } from 'node:os'
 import type {
   ReflowDevice,
@@ -39,6 +39,7 @@ const PAIRING_TTL_MS = 10 * 60 * 1000
 const RUNNING_STALE_MS = 5 * 60 * 1000
 const ONLINE_WINDOW_MS = 25 * 1000
 const DEFAULT_FREE_GRANT = 10
+const PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
 type AccountRecord = {
   id: string
@@ -84,6 +85,8 @@ export type RelayServerOptions = {
   port?: number
   host?: string
   freeGrant?: number
+  /** KaTeX dist 目录（提供 /api/katex/* 静态资源给安卓端渲染公式）；不传则不提供 */
+  katexDir?: string
   log?: (message: string) => void
 }
 
@@ -211,7 +214,38 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
       if (entry.kind === 'grant') granted += entry.amount
       else if (entry.kind === 'consume') used += Math.abs(entry.amount)
     }
-    return { balance: granted - used, totalGranted: granted, totalUsed: used }
+    // 进行中的任务（排队/重排/等待确认）各预留 1 次，避免并发任务透支
+    const held = Object.values(db.jobs).filter(
+      (j) =>
+        j.accountId === accountId &&
+        !j.charged &&
+        (j.status === 'queued' || j.status === 'source_ready' || j.status === 'running' || j.status === 'preview_ready')
+    ).length
+    return { balance: granted - used - held, totalGranted: granted, totalUsed: used, held }
+  }
+
+  /** 清理超时未确认的预览任务（不扣次数、删除结果） */
+  const expirePreviews = (accountId?: string): boolean => {
+    let changed = false
+    const now = Date.now()
+    for (const job of Object.values(db.jobs)) {
+      if (accountId && job.accountId !== accountId) continue
+      if (job.status !== 'preview_ready') continue
+      const at = job.finishedAt ? Date.parse(job.finishedAt) : 0
+      if (!at || now - at < PREVIEW_TTL_MS) continue
+      job.status = 'canceled'
+      job.error = '预览超时已自动取消，未扣次数。'
+      job.updatedAt = nowIso()
+      if (!db.cache[cacheKey(job.accountId, job.fileHash)]) {
+        try {
+          rmSync(resultPath(job.accountId, job.fileHash), { force: true })
+        } catch {
+          // ignore
+        }
+      }
+      changed = true
+    }
+    return changed
   }
 
   const addLedger = (accountId: string, kind: ReflowLedgerEntry['kind'], amount: number, jobId?: string, note?: string): void => {
@@ -302,6 +336,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
     pages: job.pages,
     status: job.status,
     error: job.error,
+    engine: job.engine ?? 'local',
     charged: job.charged,
     engineVersion: job.engineVersion,
     createdAt: job.createdAt,
@@ -330,6 +365,41 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
 
         if (path === '/api/health' && method === 'GET') {
           sendJson(res, 200, { ok: true, name: 'CiteWeave Reflow Relay', version: SERVER_VERSION })
+          return
+        }
+
+        // KaTeX 静态资源（安卓端公式渲染用；无需鉴权）
+        if (path.startsWith('/api/katex/') && method === 'GET') {
+          const rel = decodeURIComponent(path.slice('/api/katex/'.length))
+          const root = options.katexDir ? resolve(options.katexDir) : ''
+          const target = root ? resolve(root, rel) : ''
+          if (!root || !target.startsWith(root + sep) || !existsSync(target)) {
+            sendJson(res, 404, { error: 'NOT_FOUND', message: '资源不存在。' })
+            return
+          }
+          const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase()
+          const mime =
+            ext === 'css'
+              ? 'text/css; charset=utf-8'
+              : ext === 'js'
+                ? 'application/javascript; charset=utf-8'
+                : ext === 'woff2'
+                  ? 'font/woff2'
+                  : ext === 'woff'
+                    ? 'font/woff'
+                    : ext === 'ttf'
+                      ? 'font/ttf'
+                      : ext === 'svg'
+                        ? 'image/svg+xml'
+                        : 'application/octet-stream'
+          const body = readFileSync(target)
+          res.writeHead(200, {
+            'Content-Type': mime,
+            'Content-Length': body.length,
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'public, max-age=86400'
+          })
+          res.end(body)
           return
         }
 
@@ -543,10 +613,12 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
           const fileName = String(body.fileName ?? '').trim() || undefined
           const size = Number(body.size ?? 0) || 0
           const pages = Number(body.pages ?? 0) || undefined
+          const engine = body.engine === 'ai' ? 'ai' : 'local'
           if (!fileHash || fileHash.length > 128) {
             sendJson(res, 400, { error: 'BAD_REQUEST', message: '缺少文件指纹。' })
             return
           }
+          expirePreviews(account.id)
           // 缓存命中：同一账号、同一文件指纹、同一引擎版本，直接返回历史结果，不扣次数
           const cached = db.cache[cacheKey(account.id, fileHash)]
           if (cached) {
@@ -561,6 +633,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
                 size,
                 pages: result.pages,
                 status: 'done',
+                engine: engine,
                 charged: false,
                 engineVersion: result.engine,
                 createdAt: nowIso(),
@@ -575,7 +648,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
           if (quota.balance <= 0) {
             sendJson(res, 402, {
               error: 'QUOTA_EXHAUSTED',
-              message: '重排次数已用完。目前处于免费体验期，可联系管理员补充次数。',
+              message: '重排次数已用完（或正被进行中的任务预留）。目前处于免费体验期，确认重排结果时才会扣次数，取消不扣。',
               quota
             })
             return
@@ -589,13 +662,13 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             fileName,
             size,
             pages,
+            engine,
             status: 'queued',
-            charged: true,
+            charged: false,
             createdAt: now,
             updatedAt: now
           }
           db.jobs[job.id] = job
-          addLedger(account.id, 'consume', -1, job.id, `重排：${title}`)
           saveDb()
           sendJson(res, 200, { job: publicJob(job), quota: quotaOf(account.id) })
           return
@@ -611,7 +684,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
           return
         }
 
-        const jobMatch = /^\/api\/reflow\/jobs\/([^/]+)(?:\/(source|result|cancel|ack|fail))?$/.exec(path)
+        const jobMatch = /^\/api\/reflow\/jobs\/([^/]+)(?:\/(source|result|cancel|confirm|ack|fail))?$/.exec(path)
         if (jobMatch) {
           const jobId = decodeURIComponent(jobMatch[1])
           const action = jobMatch[2] ?? ''
@@ -675,7 +748,10 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
             }
             const result: ReflowResult = {
               version: 1,
-              engine: String(rawResult.engine ?? 'local-layout-v1'),
+              engine: String(rawResult.engine ?? 'local-layout-v2'),
+              ...(typeof (rawResult as { engineLabel?: unknown }).engineLabel === 'string'
+                ? { engineLabel: String((rawResult as { engineLabel?: unknown }).engineLabel) }
+                : {}),
               fileHash: job.fileHash,
               title: String(rawResult.title ?? job.title),
               pages: Number(rawResult.pages ?? job.pages ?? 0) || 0,
@@ -688,12 +764,8 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
               }
             }
             saveResultFile(account.id, result)
-            db.cache[cacheKey(account.id, job.fileHash)] = {
-              engineVersion: result.engine,
-              createdAt: result.createdAt,
-              title: result.title
-            }
-            job.status = 'done'
+            // 预览阶段：先不写缓存、不扣次数；等手机端确认后再记账并写入缓存
+            job.status = 'preview_ready'
             job.engineVersion = result.engine
             job.finishedAt = nowIso()
             job.updatedAt = job.finishedAt
@@ -709,7 +781,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
           }
 
           if (action === 'result' && method === 'GET') {
-            if (job.status !== 'done') {
+            if (job.status !== 'done' && job.status !== 'preview_ready') {
               sendJson(res, 409, { error: 'NOT_READY', message: '重排尚未完成。', job: publicJob(job) })
               return
             }
@@ -718,7 +790,41 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
               sendJson(res, 404, { error: 'NO_RESULT', message: '重排结果不存在。' })
               return
             }
-            sendJson(res, 200, { result, job: publicJob(job) })
+            sendJson(res, 200, { result, job: publicJob(job), preview: job.status === 'preview_ready' })
+            return
+          }
+
+          // 手机预览后点「确认」：此时才正式扣 1 次并写入缓存
+          if (action === 'confirm' && method === 'POST') {
+            if (job.status === 'done' && job.charged) {
+              sendJson(res, 200, { ok: true, job: publicJob(job), quota: quotaOf(account.id), alreadyConfirmed: true })
+              return
+            }
+            if (job.status !== 'preview_ready') {
+              sendJson(res, 409, {
+                error: 'BAD_STATE',
+                message: job.status === 'canceled' ? '任务已取消，无法确认。' : '重排尚未完成，无法确认。',
+                job: publicJob(job)
+              })
+              return
+            }
+            const result = readResultFile(account.id, job.fileHash)
+            if (!result) {
+              sendJson(res, 404, { error: 'NO_RESULT', message: '重排结果已失效，请重新重排。' })
+              return
+            }
+            job.status = 'done'
+            job.charged = true
+            job.finishedAt = job.finishedAt ?? nowIso()
+            job.updatedAt = nowIso()
+            addLedger(account.id, 'consume', -1, job.id, `重排确认：${job.title}`)
+            db.cache[cacheKey(account.id, job.fileHash)] = {
+              engineVersion: result.engine,
+              createdAt: job.updatedAt,
+              title: result.title
+            }
+            saveDb()
+            sendJson(res, 200, { ok: true, job: publicJob(job), quota: quotaOf(account.id) })
             return
           }
 
@@ -755,6 +861,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
               sendJson(res, 409, { error: 'ALREADY_RUNNING', message: '电脑正在重排这篇文献，请稍候。' })
               return
             }
+            const wasPreview = job.status === 'preview_ready'
             job.status = 'canceled'
             job.finishedAt = nowIso()
             job.updatedAt = job.finishedAt
@@ -766,6 +873,14 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
               rmSync(blobPath(job.id), { force: true })
             } catch {
               // ignore
+            }
+            // 预览阶段取消：不扣次数，删除未确认的结果文件
+            if (wasPreview && !db.cache[cacheKey(job.accountId, job.fileHash)]) {
+              try {
+                rmSync(resultPath(job.accountId, job.fileHash), { force: true })
+              } catch {
+                // ignore
+              }
             }
             saveDb()
             sendJson(res, 200, { ok: true, job: publicJob(job), quota: quotaOf(account.id) })
@@ -785,6 +900,7 @@ export async function startRelayServer(options: RelayServerOptions): Promise<Rel
         if (path === '/api/desktop/claim' && method === 'POST') {
           const body = await readJson(req)
           const deviceId = typeof body.deviceId === 'string' ? body.deviceId : auth.deviceId
+          expirePreviews(account.id)
           // 回收超时未完成的 running 任务（桌面端崩溃/断网）
           const now = Date.now()
           for (const job of Object.values(db.jobs)) {

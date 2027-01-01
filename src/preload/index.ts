@@ -559,6 +559,10 @@ const api = {
   reflowListJobs: (): Promise<import('../shared/reflowTypes').ReflowJob[]> =>
     ipcRenderer.invoke('reflow:list-jobs'),
   reflowOpenDataDir: (): Promise<string> => ipcRenderer.invoke('reflow:open-data-dir'),
+  reflowSetAiConfig: (
+    payload: import('../shared/reflowTypes').ReflowAiRuntimeConfig | null
+  ): Promise<import('../shared/reflowTypes').ReflowDesktopState> =>
+    ipcRenderer.invoke('reflow:set-ai-config', payload),
 
   // WebDAV 同步：配置保存在主进程 userData，数据打包由渲染层收集后经 IPC 传输
   syncGetConfig: (): Promise<SyncConfig> => ipcRenderer.invoke('sync:get-config'),

@@ -9,12 +9,14 @@ import type {
   ReflowJob,
   ReflowPairingCode
 } from '../../../shared/reflowTypes'
+import { AI_CONFIG_CHANGED_EVENT, readRuntimeAiConfig } from '../ai/aiChatStore'
 
 const JOB_STATUS_TEXT: Record<string, string> = {
   queued: '等待上传',
   source_ready: '排队中（等待电脑接单）',
   running: '电脑正在重排',
-  done: '已完成',
+  preview_ready: '待手机确认（未扣次数）',
+  done: '已完成（已扣次数）',
   failed: '失败',
   canceled: '已取消'
 }
@@ -60,15 +62,40 @@ export default function ReflowServiceContent(): React.JSX.Element {
     }
   }, [remoteInput])
 
+  const syncAiConfig = useCallback(async (): Promise<void> => {
+    const cfg = readRuntimeAiConfig()
+    try {
+      const next = await window.api.reflowSetAiConfig(
+        cfg
+          ? {
+              runtime: cfg.runtime === 'codex' ? 'codex' : cfg.runtime === 'claude' ? 'claude' : 'builtin',
+              model: cfg.model || undefined,
+              baseURL: cfg.baseURL || undefined,
+              apiKey: cfg.apiKey || undefined
+            }
+          : null
+      )
+      setState(next)
+    } catch {
+      // 主进程未就绪时忽略
+    }
+  }, [])
+
   useEffect(() => {
+    void syncAiConfig()
     void refresh(true)
     const timer = setInterval(() => void refresh(false), 3000)
     const slow = setInterval(() => void refresh(true), 8000)
+    const onAiChanged = (): void => void syncAiConfig()
+    window.addEventListener(AI_CONFIG_CHANGED_EVENT, onAiChanged)
+    window.addEventListener('focus', onAiChanged)
     return () => {
       clearInterval(timer)
       clearInterval(slow)
+      window.removeEventListener(AI_CONFIG_CHANGED_EVENT, onAiChanged)
+      window.removeEventListener('focus', onAiChanged)
     }
-  }, [refresh])
+  }, [refresh, syncAiConfig])
 
   const run = async (key: string, action: () => Promise<void>): Promise<void> => {
     setBusy(key)
@@ -166,8 +193,9 @@ export default function ReflowServiceContent(): React.JSX.Element {
           <strong>官方重排服务</strong>
         </div>
         <p className="reflow-desc">
-          手机端「重排」由这台电脑本地计算：安卓把 PDF 派给电脑，电脑用内置的版面分析引擎重排成连续文字流再回传，
-          不调用大模型、不产生额外费用。目前为免费体验期，新账号赠送重排次数。
+          手机端「重排」由这台电脑计算：安卓把 PDF 派给电脑，电脑用内置的版面分析引擎重排成连续文字流（含图表内嵌与公式 LaTeX）再回传。
+          重排完成后先回传预览，手机点「确认」才扣 1 次，点「取消」不扣次数。目前为免费体验期，新账号赠送重排次数。
+          手机发起时可选择「本地引擎」（不调用大模型、不花额度）或「AI 增强」（复用这台电脑的 AI：已登录的 Codex / Claude CLI，或「设置 → AI」里配置的云端模型）。
           只有 PDF 版面重构会消耗次数；文章库里的文章本身已是文字流，不经过重排、也不消耗次数。
         </p>
 
@@ -240,7 +268,11 @@ export default function ReflowServiceContent(): React.JSX.Element {
                     </span>
                     <span className="reflow-quota">
                       剩余重排次数：<b>{state.quota?.balance ?? 0}</b>
+                      {state.quota?.held ? `（进行中预留 ${state.quota.held} 次）` : ''}
                       {typeof state.freeGrant === 'number' ? `（新账号赠送 ${state.freeGrant} 次）` : ''}
+                    </span>
+                    <span className={state.aiSummary ? 'reflow-ok' : 'reflow-hint'}>
+                      AI 增强后端：{state.aiSummary || '未检测到（手机选 AI 增强时会回退到本地引擎）'}
                     </span>
                   </>
                 ) : (
@@ -413,8 +445,9 @@ export default function ReflowServiceContent(): React.JSX.Element {
                   <div className="reflow-job-main">
                     <span className="reflow-job-title">{job.title || job.fileName || '未命名文档'}</span>
                     <span className={`reflow-job-status is-${job.status}`}>
+                      {job.engine === 'ai' ? 'AI · ' : '本地 · '}
                       {JOB_STATUS_TEXT[job.status] ?? job.status}
-                      {job.status === 'failed' && job.error ? `：${job.error}` : ''}
+                      {(job.status === 'failed' || job.status === 'canceled') && job.error ? `：${job.error}` : ''}
                     </span>
                   </div>
                   <span className="reflow-job-time">{formatTime(job.createdAt)}</span>

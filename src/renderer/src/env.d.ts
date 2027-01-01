@@ -497,6 +497,9 @@ declare global {
       reflowUnbindDevice: (id: string) => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
       reflowListJobs: () => Promise<import('../../shared/reflowTypes').ReflowJob[]>
       reflowOpenDataDir: () => Promise<string>
+      reflowSetAiConfig: (
+        payload: import('../../shared/reflowTypes').ReflowAiRuntimeConfig | null
+      ) => Promise<import('../../shared/reflowTypes').ReflowDesktopState>
 
       // AI助手（阅读器内论文对话，主进程流式转发）
       aiChatStart: (payload: AiChatStartPayload) => Promise<{ started: boolean }>

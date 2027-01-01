@@ -8,9 +8,11 @@
  * 4. 依据字号、编号、缩进、行尾长度等归并标题 / 段落 / 公式 / 列表 / 图表题注；
  * 5. 输出 ReflowResult（块级结构，带页码，供安卓重排与对照模式使用）。
  */
-import type { ReflowBlock, ReflowBlockType, ReflowResult } from '../../shared/reflowTypes'
+import type { ReflowBlock, ReflowBlockType, ReflowFigure, ReflowResult } from '../../shared/reflowTypes'
+import { detectPageFigures } from './figures.ts'
+import { formulaLinesToLatex, latexToHtml } from './latex.ts'
 
-export const LOCAL_ENGINE_VERSION = 'local-layout-v1'
+export const LOCAL_ENGINE_VERSION = 'local-layout-v2'
 
 type PdfTextItem = {
   str?: string
@@ -39,6 +41,12 @@ type Seg = {
   text: string
   side: 0 | 1
   full: boolean
+  /** 图表块（内嵌图片） */
+  figure?: ReflowFigure
+  /** 图表题注文本 */
+  caption?: string
+  /** 该文字行已匹配为某个图表的题注，不再单独成块 */
+  captionOwner?: boolean
 }
 
 export type ReflowEngineOptions = {
@@ -169,6 +177,7 @@ function dropPageFurniture(pages: Seg[][], pageCount: number): Seg[][] {
   for (const segs of pages) {
     const seen = new Set<string>()
     for (const seg of segs) {
+      if (seg.figure) continue
       const margin = seg.y < seg.pageH * 0.085 || seg.y > seg.pageH * 0.915
       if (!margin) continue
       const key = keyOf(seg.text)
@@ -180,6 +189,7 @@ function dropPageFurniture(pages: Seg[][], pageCount: number): Seg[][] {
   }
   return pages.map((segs) =>
     segs.filter((seg) => {
+      if (seg.figure) return true
       const margin = seg.y < seg.pageH * 0.075 || seg.y > seg.pageH * 0.925
       if (!margin) return true
       const compact = seg.text.replace(/\s+/g, '')
@@ -310,6 +320,7 @@ function stripListMarker(text: string): string {
 
 export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowResult> {
   const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as typeof import('pdfjs-dist/legacy/build/pdf.mjs')
+  const { createCanvas } = await import('@napi-rs/canvas')
   const assets = options.assetsDir
   const task = pdfjs.getDocument({
     data: new Uint8Array(options.data),
@@ -354,6 +365,53 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
         items.push({ x: vx, y: vy, w, h: raw.height || size, size, text })
       }
       const segs = buildSegments(items, pageNo, W, H)
+      // 图表检测：遮掉文字行后找图形区域并裁剪渲染（失败不影响文字重排）
+      try {
+        const figures = await detectPageFigures({
+          page,
+          W,
+          H,
+          textBoxes: segs.map((seg) => ({ x0: seg.x0, x1: seg.x1, y: seg.y, size: seg.size })),
+          createCanvas: (w, h) => createCanvas(w, h),
+          log: process.env.REFLOW_DEBUG ? (message) => console.log(message) : undefined
+        })
+        for (const fig of figures) {
+          let best: Seg | undefined
+          let bestDist = Infinity
+          for (const seg of segs) {
+            if (seg.captionOwner || !CAPTION_RE.test(seg.text) || seg.text.length > 320) continue
+            const overlap = Math.min(seg.x1, fig.region.x1) - Math.max(seg.x0, fig.region.x0)
+            if (overlap < 8) continue
+            const below = seg.y - fig.region.y1
+            const above = fig.region.y0 - seg.y
+            let dist = Infinity
+            if (below >= -4 && below <= 64) dist = Math.max(0, below)
+            else if (above >= 0 && above <= 56) dist = above + 20
+            if (dist < bestDist) {
+              best = seg
+              bestDist = dist
+            }
+          }
+          const caption = best ? best.text.trim() : ''
+          if (best) best.captionOwner = true
+          segs.push({
+            page: pageNo,
+            pageW: W,
+            pageH: H,
+            x0: fig.region.x0,
+            x1: fig.region.x1,
+            y: fig.region.y0 + 1,
+            size: best?.size ?? 10,
+            text: caption || '\u2063',
+            side: 0,
+            full: false,
+            figure: fig.image,
+            caption
+          })
+        }
+      } catch (error) {
+        if (process.env.REFLOW_DEBUG) console.log('[reflow] figure detect failed', error)
+      }
       pages.push(segs)
       page.cleanup()
       options.onProgress?.(pageNo, pageCount)
@@ -423,6 +481,14 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           pageEnd: cur.pageEnd
         }
         if (cur.type === 'heading') block.level = cur.level ?? 1
+        if (cur.type === 'formula') {
+          const latex = formulaLinesToLatex(text)
+          if (latex) {
+            block.latex = latex
+            const html = latexToHtml(latex)
+            if (html) block.formulaHtml = html
+          }
+        }
         blocks.push(block)
       }
       cur = null
@@ -431,6 +497,20 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
     for (const segs of cleaned) {
       const ordered = orderPage(segs, segs[0]?.pageW ?? 595)
       for (const seg of ordered) {
+        if (seg.captionOwner) continue
+        if (seg.figure) {
+          flush()
+          seq += 1
+          blocks.push({
+            id: `b${seq}`,
+            type: 'figure',
+            text: seg.caption ?? '',
+            page: seg.page,
+            pageEnd: seg.page,
+            figure: seg.figure
+          })
+          continue
+        }
         const text = seg.text.trim()
         if (!text) continue
         // 丢掉单独的脚注符号 / 标点碎片
@@ -591,6 +671,8 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
     const title = titleText.trim() || fallbackTitle
     const chars = blocks.reduce((sum, b) => sum + b.text.length, 0)
     const headings = blocks.filter((b) => b.type === 'heading').length
+    const figures = blocks.filter((b) => b.type === 'figure').length
+    const formulas = blocks.filter((b) => b.type === 'formula').length
     return {
       version: 1,
       engine: LOCAL_ENGINE_VERSION,
@@ -599,7 +681,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
       pages: pageCount,
       createdAt: new Date().toISOString(),
       blocks,
-      stats: { blocks: blocks.length, chars, headings }
+      stats: { blocks: blocks.length, chars, headings, figures, formulas }
     }
   } finally {
     await task.destroy()

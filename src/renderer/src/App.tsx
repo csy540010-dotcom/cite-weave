@@ -1262,6 +1262,28 @@ function App() {
     window.addEventListener('keydown', onQuickNoteKey)
     return () => window.removeEventListener('keydown', onQuickNoteKey)
   }, [])
+  // 把「设置 → AI」的对话运行时同步给主进程重排服务（Codex/Claude CLI 或云端模型），
+  // 供手机端派活时选择「AI 增强」使用。
+  useEffect(() => {
+    const sync = (): void => {
+      const cfg = readRuntimeAiConfig()
+      void window.api
+        .reflowSetAiConfig?.(
+          cfg
+            ? {
+                runtime: cfg.runtime === 'codex' ? 'codex' : cfg.runtime === 'claude' ? 'claude' : 'builtin',
+                model: cfg.model || undefined,
+                baseURL: cfg.baseURL || undefined,
+                apiKey: cfg.apiKey || undefined
+              }
+            : null
+        )
+        .catch(() => undefined)
+    }
+    sync()
+    window.addEventListener('focus', sync)
+    return () => window.removeEventListener('focus', sync)
+  }, [])
   // 设置页面在右侧主工作区打开；点击其它侧边栏项或齿轮即可切换。
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<

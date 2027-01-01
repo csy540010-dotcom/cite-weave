@@ -3,7 +3,7 @@
  * 安卓端有一份字段一致的拷贝（android-app/src/state/reflowTypes.ts），改动时两边同步。
  */
 
-export const REFLOW_ENGINE_VERSION = 'local-layout-v1'
+export const REFLOW_ENGINE_VERSION = 'local-layout-v2'
 
 export type ReflowBlockType =
   | 'heading'
@@ -12,6 +12,16 @@ export type ReflowBlockType =
   | 'list'
   | 'caption'
   | 'quote'
+  | 'figure'
+
+/** 图表区域渲染出的图片（base64，不含 data: 前缀） */
+export interface ReflowFigure {
+  mime: 'image/png' | 'image/jpeg'
+  data: string
+  /** 像素尺寸（像素宽高，按原比例缩放） */
+  width: number
+  height: number
+}
 
 export interface ReflowBlock {
   id: string
@@ -26,11 +36,19 @@ export interface ReflowBlock {
   /** 列表项（type = list 时使用） */
   items?: string[]
   ordered?: boolean
+  /** 公式的 LaTeX 源码（type = formula） */
+  latex?: string
+  /** 由 KaTeX 预渲染的 HTML，配合中继提供的 katex.min.css 展示 */
+  formulaHtml?: string
+  /** 图表内嵌图片（type = figure） */
+  figure?: ReflowFigure
 }
 
 export interface ReflowResult {
   version: 1
   engine: string
+  /** 实际产出结果的引擎说明（如「本地规则引擎」/「AI 增强（Codex CLI）」） */
+  engineLabel?: string
   fileHash: string
   title: string
   pages: number
@@ -40,6 +58,8 @@ export interface ReflowResult {
     blocks: number
     chars: number
     headings: number
+    figures?: number
+    formulas?: number
   }
 }
 
@@ -47,9 +67,13 @@ export type ReflowJobStatus =
   | 'queued'
   | 'source_ready'
   | 'running'
+  | 'preview_ready'
   | 'done'
   | 'failed'
   | 'canceled'
+
+/** 重排引擎：local = 本地规则引擎（免费、离线）；ai = 用电脑上已登录的 Codex/Claude 或已配置的云端模型增强 */
+export type ReflowEngineMode = 'local' | 'ai'
 
 export interface ReflowJob {
   id: string
@@ -63,7 +87,9 @@ export interface ReflowJob {
   pages?: number
   status: ReflowJobStatus
   error?: string
-  /** 是否已扣重排次数（失败/取消会退回） */
+  /** 所选引擎（缺省为 local） */
+  engine?: ReflowEngineMode
+  /** 是否已扣重排次数：预览阶段为 false，手机点「确认」后才变为 true；失败/取消不扣 */
   charged: boolean
   engineVersion?: string
   createdAt: string
@@ -73,9 +99,12 @@ export interface ReflowJob {
 }
 
 export interface ReflowQuota {
+  /** 可用次数（已扣减已确认消耗与预览中预留的次数） */
   balance: number
   totalGranted: number
   totalUsed: number
+  /** 正在排队/重排/待确认任务预留的次数 */
+  held?: number
 }
 
 export interface ReflowDevice {
@@ -123,6 +152,10 @@ export interface ReflowDesktopState {
   lastPollAt?: string
   workerBusy?: boolean
   workerJobTitle?: string
+  /** 桌面端当前可用的 AI 增强后端（跟随「设置 → AI」里的对话运行时） */
+  aiRuntime?: string
+  aiAvailable?: boolean
+  aiSummary?: string
 }
 
 export interface ReflowPairingCode {
@@ -130,4 +163,13 @@ export interface ReflowPairingCode {
   expiresAt: string
   serverUrls: string[]
   port?: number
+}
+
+/** 供渲染层同步给主进程的 AI 运行时配置（Codex/Claude CLI 或内置云端模型） */
+export interface ReflowAiRuntimeConfig {
+  /** builtin = 云端/兼容接口；codex / claude = 电脑上已登录的 CLI */
+  runtime: 'builtin' | 'codex' | 'claude'
+  model?: string
+  baseURL?: string
+  apiKey?: string
 }
