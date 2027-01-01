@@ -123,6 +123,14 @@ const SUB_CLASS = '[₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕ
 export function textToLatex(input: string): string {
   let s = input.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
   if (!s) return ''
+  // 全角标点统一成半角，避免公式里出现全角括号/逗号
+  s = s
+    .replace(/（/g, '(')
+    .replace(/）/g, ')')
+    .replace(/，/g, ',')
+    .replace(/；/g, ';')
+    .replace(/：/g, ':')
+    .replace(/。/g, '.')
   // 根号：√(x+1) / √x
   s = s.replace(/√\s*\(([^()]+)\)/g, '\\sqrt{$1}').replace(/√\s*([A-Za-z0-9]+)/g, '\\sqrt{$1}')
   // Unicode 上下标
@@ -187,6 +195,18 @@ export function formulaLinesToLatex(text: string): string {
     .filter(Boolean)
   if (!lines.length) return ''
   return lines.map((line) => textToLatex(line)).join(' \\\\ ')
+}
+
+
+/** 校验 LaTeX 能否被 KaTeX 正常编译（如连续上标等语法错误会被拒绝，改用原页截图） */
+export function latexCompiles(latex: string): boolean {
+  if (!latex) return false
+  try {
+    katex.renderToString(latex, { throwOnError: true, strict: 'ignore', output: 'html', displayMode: false })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** KaTeX 预渲染为 HTML；失败返回 undefined（安卓端回退显示纯文本） */

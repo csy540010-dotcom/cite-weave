@@ -3,7 +3,7 @@
  * 安卓端有一份字段一致的拷贝（android-app/src/state/reflowTypes.ts），改动时两边同步。
  */
 
-export const REFLOW_ENGINE_VERSION = 'local-layout-v2'
+export const REFLOW_ENGINE_VERSION = 'local-layout-v5'
 
 export type ReflowBlockType =
   | 'heading'
@@ -13,6 +13,24 @@ export type ReflowBlockType =
   | 'caption'
   | 'quote'
   | 'figure'
+
+/**
+ * 重排版面只保留「标题 / 作者 / 摘要 / 关键词 / 正文 / 图表公式 / 参考文献」这些阅读必需的内容，
+ * 用 role 标出标题、作者等特殊块，方便阅读页套用统一版式（其余元信息进 sourceMeta，仅在详情页展示）。
+ */
+export type ReflowBlockRole = 'title' | 'authors' | 'abstract' | 'keywords' | 'references'
+
+/** 重排正文中过滤掉、只适合在详情页展示的文档元信息（期刊卷期、DOI、收稿日期、版权、作者单位等） */
+export interface ReflowSourceMeta {
+  /** DOI（不含 https://doi.org/ 前缀） */
+  doi?: string
+  /** 原文链接（由 DOI 生成或从 PDF 中提取） */
+  url?: string
+  /** 作者行（重排正文里也会保留，这里冗余存一份供详情页展示） */
+  authors?: string
+  /** 过滤掉的元信息行（页眉刊名卷期、版权、收稿日期、基金、作者单位、作者简介等） */
+  lines?: string[]
+}
 
 /** 图表区域渲染出的图片（base64，不含 data: 前缀） */
 export interface ReflowFigure {
@@ -40,8 +58,12 @@ export interface ReflowBlock {
   latex?: string
   /** 由 KaTeX 预渲染的 HTML，配合中继提供的 katex.min.css 展示 */
   formulaHtml?: string
+  /** 公式原页截图（识别不可靠时优先展示，保证与原 PDF 一致） */
+  formulaImage?: ReflowFigure
   /** 图表内嵌图片（type = figure） */
   figure?: ReflowFigure
+  /** 特殊块角色：标题 / 作者 / 摘要 / 关键词 / 参考文献 */
+  role?: ReflowBlockRole
 }
 
 export interface ReflowResult {
@@ -54,6 +76,8 @@ export interface ReflowResult {
   pages: number
   createdAt: string
   blocks: ReflowBlock[]
+  /** 从正文过滤掉、仅详情页展示的文档元信息（可选，旧结果没有该字段） */
+  sourceMeta?: ReflowSourceMeta
   stats: {
     blocks: number
     chars: number

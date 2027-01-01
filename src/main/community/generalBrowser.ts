@@ -113,7 +113,6 @@ const SEED_ADDED_URLS: Record<number, string[]> = {
 const DEFAULT_RECOMMENDED: BrowserEntry[] = [
   // 常用
   { url: 'https://www.xiaohongshu.com/', title: '小红书', category: '常用' },
-  { url: 'https://wx.qq.com/', title: '微信', category: '常用' },
   { url: 'https://www.bing.com/?setlang=zh-Hans&cc=CN', title: 'Bing 搜索', category: '常用' },
   { url: 'https://www.baidu.com/', title: '百度', category: '常用' },
   { url: 'https://www.ablesci.com/', title: '科研通', category: '常用' },
