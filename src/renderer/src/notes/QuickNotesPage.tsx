@@ -4,7 +4,7 @@
  * - 主区为列表式管理（搜索、排序、类型筛选、新建下拉：文本笔记 / 待办清单），支持拖拽到左侧分类；
  * - 点击条目或新建后进入普通笔记式内页：文本笔记写正文，待办清单为可勾选清单；自动保存并同步到浮窗 / 阅读器侧栏。
  */
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { LIBRARY_ROWS_MIME } from '../library/LibraryView'
 import RichTextEditor from './RichTextEditor'
 import QuickTodoEditor from './QuickTodoEditor'
@@ -30,9 +30,6 @@ import './quickNotesDesktop.css'
 
 type SortKey = 'updatedAt' | 'createdAt' | 'title'
 type TypeFilter = 'all' | 'text' | 'todo'
-/** 列表浏览方式：上下滑动（纵向列表）/ 左右翻页（一页一条，左右翻看）。 */
-type BrowseMode = 'scroll' | 'pager'
-const BROWSE_MODE_KEY = 'citeweave.quicknotes.browse-mode'
 type Draft = {
   kind: QuickNoteKind
   title: string
@@ -69,26 +66,6 @@ function formatTime(value: number): string {
   return sameYear ? day : `${date.getFullYear()}-${day}`
 }
 
-function viewLabel(view: Props['workspace']['view']): string {
-  switch (view.kind) {
-    case 'favorite':
-      return '收藏'
-    case 'trash':
-      return '回收站'
-    case 'recent':
-      return '最近'
-    case 'collection':
-      return view.name
-    case 'tag':
-      return `# ${view.name}`
-    case 'uncategorized':
-      return '未分类'
-    case 'all':
-    default:
-      return '我的随记'
-  }
-}
-
 export default function QuickNotesPage({
   workspace,
   leftSidebarCollapsed,
@@ -107,15 +84,6 @@ export default function QuickNotesPage({
   const [sortKey, setSortKey] = useState<SortKey>('updatedAt')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [newMenuOpen, setNewMenuOpen] = useState(false)
-  const [browseMode, setBrowseMode] = useState<BrowseMode>(() => {
-    try {
-      return localStorage.getItem(BROWSE_MODE_KEY) === 'pager' ? 'pager' : 'scroll'
-    } catch {
-      return 'scroll'
-    }
-  })
-  /** 左右翻页模式下当前页对应的随记 id（不随排序变化丢失）。 */
-  const [pagerNoteId, setPagerNoteId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [todoInput, setTodoInput] = useState('')
@@ -327,76 +295,6 @@ export default function QuickNotesPage({
   const folderValue = currentCollections[0] ?? ''
   /** 全部随记里用过的标签：作为「点选添加」候选。 */
   const tagSuggestions = useMemo(() => collectQuickNoteTags(notes), [notes])
-
-  // ===== 浏览方式：上下滑动列表 / 左右翻页 =====
-  const changeBrowseMode = (mode: BrowseMode): void => {
-    setBrowseMode(mode)
-    try {
-      localStorage.setItem(BROWSE_MODE_KEY, mode)
-    } catch {
-      /* 本地存储不可用时仅本次会话生效 */
-    }
-  }
-
-  const pagerIndex = useMemo(() => {
-    if (filtered.length === 0) return 0
-    const index = pagerNoteId ? filtered.findIndex((note) => note.id === pagerNoteId) : -1
-    return index >= 0 ? index : 0
-  }, [filtered, pagerNoteId])
-  const pagerNote = browseMode === 'pager' ? filtered[pagerIndex] ?? null : null
-  const pagerContentHtml = useMemo(
-    () => (pagerNote && pagerNote.kind === 'text' ? markdownOrTextToHtml(pagerNote.content) : ''),
-    [pagerNote]
-  )
-
-  const goPager = (index: number): void => {
-    const target = filtered[index]
-    if (target) setPagerNoteId(target.id)
-  }
-
-  // 左右翻页模式下支持键盘 ← / → 翻页（输入框 / 下拉框里不接管）。
-  useEffect(() => {
-    if (browseMode !== 'pager' || editing) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-      const target = event.target as HTMLElement | null
-      if (
-        target &&
-        target.closest(
-          'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'
-        )
-      ) {
-        return
-      }
-      if (event.key === 'ArrowLeft' && pagerIndex > 0) {
-        event.preventDefault()
-        goPager(pagerIndex - 1)
-      } else if (event.key === 'ArrowRight' && pagerIndex < filtered.length - 1) {
-        event.preventDefault()
-        goPager(pagerIndex + 1)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [browseMode, editing, filtered, pagerIndex])
-
-  /** 翻页预览里点击文献链接 / 外部链接：交给宿主打开。 */
-  const handlePagerContentClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
-    const target = event.target as HTMLElement | null
-    const anchor = target?.closest('a')
-    if (!anchor) return
-    const href = anchor.getAttribute('href') || ''
-    if (!href) return
-    event.preventDefault()
-    if (onOpenLink) {
-      onOpenLink(href)
-    } else if (/^(https?:\/\/|mailto:)/i.test(href)) {
-      void window.api.openExternalUrl(href)
-    } else if (/^citeweave:\/\//i.test(href)) {
-      void window.api.quickNoteOpenLink?.(href)
-    }
-  }
 
   const changeTitle = (value: string): void => {
     if (activeNote) updateQuickNote(activeNote.id, { title: value })
@@ -703,32 +601,12 @@ export default function QuickNotesPage({
           <option value="createdAt">最近创建</option>
           <option value="title">标题 A→Z</option>
         </select>
-        <div className="cw-wnotes-browse-toggle" role="group" aria-label="浏览方式">
-          <button
-            type="button"
-            className={`cw-wnotes-browse-btn${browseMode === 'scroll' ? ' is-active' : ''}`}
-            data-quicknotes-browse-scroll
-            aria-pressed={browseMode === 'scroll'}
-            title="上下滑动浏览随记列表"
-            onClick={() => changeBrowseMode('scroll')}
-          >
-            上下滑动
-          </button>
-          <button
-            type="button"
-            className={`cw-wnotes-browse-btn${browseMode === 'pager' ? ' is-active' : ''}`}
-            data-quicknotes-browse-pager
-            aria-pressed={browseMode === 'pager'}
-            title="左右翻页浏览随记（键盘 ← / →）"
-            onClick={() => changeBrowseMode('pager')}
-          >
-            左右翻页
-          </button>
-        </div>
         <div className="lib-toolbar-spacer" />
         <span className="lib-count" data-quicknotes-count>
           {filtered.length} 条
-          {typeFilter === 'todo' && todoSummary.pending > 0 ? ` · 待完成 ${todoSummary.pending}` : ''}
+          {typeFilter === 'todo' && (
+            <span data-quicknotes-todo-summary> · 未完成 {todoSummary.pending} · 已完成 {todoSummary.done}</span>
+          )}
         </span>
         <div className="cw-notes-new-wrap">
           <button
@@ -793,15 +671,6 @@ export default function QuickNotesPage({
         </div>
       </div>
 
-      <div className="cw-wnotes-viewhead">
-        <strong>{viewLabel(view)}</strong>
-        {typeFilter === 'todo' && (
-          <span className="cw-wnotes-todo-stats" data-quicknotes-todo-summary>
-            待办管理：未完成 {todoSummary.pending} 项 · 已完成 {todoSummary.done} 项
-          </span>
-        )}
-      </div>
-
       {filtered.length === 0 ? (
         <div className="cw-wnotes-empty">
           <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
@@ -834,138 +703,9 @@ export default function QuickNotesPage({
             </button>
           )}
         </div>
-      ) : browseMode === 'pager' && pagerNote ? (
-        <div className="cw-wnotes-pager" data-quicknotes-pager>
-          <div className="cw-wnotes-pager-stage">
-            <article className="cw-wnotes-pager-card" data-quicknote-page-card={pagerNote.id}>
-              <header className="cw-wnotes-pager-head">
-                <span className={`cw-wnotes-kind-chip ${pagerNote.kind === 'todo' ? 'is-todo' : 'is-text'}`}>
-                  {pagerNote.kind === 'todo' ? '待办清单' : '文本笔记'}
-                </span>
-                <h3 className="cw-wnotes-pager-title" title={pagerNote.title}>
-                  {pagerNote.pinned && <em className="cw-wnotes-row-pin" title="已置顶">★</em>}
-                  {pagerNote.title || (pagerNote.kind === 'todo' ? '未命名待办' : '未命名随记')}
-                </h3>
-                <span className="cw-wnotes-editor-time">更新于 {formatTime(pagerNote.updatedAt)}</span>
-                <span className="cw-notes-meta-spacer" />
-                {isTrashView ? (
-                  <>
-                    <button
-                      type="button"
-                      className="cw-notes-meta-btn"
-                      data-quicknote-pager-restore={pagerNote.id}
-                      onClick={() => restoreNote(pagerNote.id)}
-                    >
-                      恢复
-                    </button>
-                    <button
-                      type="button"
-                      className="cw-notes-meta-btn is-danger"
-                      data-quicknote-pager-delete={pagerNote.id}
-                      onClick={() => deleteNote(pagerNote.id)}
-                    >
-                      彻底删除
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="cw-notes-meta-btn" onClick={() => openNote(pagerNote.id)}>
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      className="cw-notes-meta-btn is-danger"
-                      data-quicknote-pager-trash={pagerNote.id}
-                      onClick={() => trashNote(pagerNote.id)}
-                    >
-                      移入回收站
-                    </button>
-                  </>
-                )}
-              </header>
-              {(pagerNote.tags.length > 0 ||
-                (pagerNote.collections ?? []).length > 0 ||
-                quickNoteTargetLabel(pagerNote.target) !== '随记库') && (
-                <div className="cw-wnotes-pager-meta">
-                  {pagerNote.target.kind !== 'standalone' && (
-                    <span className="cw-wnotes-pager-chip">
-                      {quickNoteTargetLabel(pagerNote.target)}
-                    </span>
-                  )}
-                  {(pagerNote.collections ?? []).map((name) => (
-                    <span key={name} className="cw-wnotes-pager-chip is-folder">
-                      📁 {name}
-                    </span>
-                  ))}
-                  {pagerNote.tags.map((tag) => (
-                    <span key={tag} className="cw-wnotes-pager-chip is-tag">
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {pagerNote.kind === 'todo' ? (
-                <ul className="cw-wnotes-pager-todos">
-                  {pagerNote.todoItems.length === 0 ? (
-                    <li className="cw-wnotes-pager-empty">还没有待办事项</li>
-                  ) : (
-                    pagerNote.todoItems.map((item) => (
-                      <li
-                        key={item.id}
-                        className={item.done ? 'is-done' : ''}
-                        data-checked={item.done ? 'true' : 'false'}
-                      >
-                        <span className="cw-wnotes-pager-check" aria-hidden="true">
-                          {item.done ? '✓' : ''}
-                        </span>
-                        <span>{item.text}</span>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              ) : pagerNote.content.trim() ? (
-                <div
-                  className="cw-wnotes-pager-content"
-                  onClick={handlePagerContentClick}
-                  dangerouslySetInnerHTML={{ __html: pagerContentHtml }}
-                />
-              ) : (
-                <div className="cw-wnotes-pager-empty">这条随记还没有正文，点击「编辑」开始写。</div>
-              )}
-            </article>
-          </div>
-          <div className="cw-wnotes-pager-nav">
-            <button
-              type="button"
-              className="cw-wnotes-pager-btn"
-              data-quicknotes-page-prev
-              disabled={pagerIndex <= 0}
-              onClick={() => goPager(pagerIndex - 1)}
-            >
-              ← 上一页
-            </button>
-            <span className="cw-wnotes-pager-indicator" data-quicknotes-page-indicator>
-              第 {pagerIndex + 1} / {filtered.length} 页
-            </span>
-            <button
-              type="button"
-              className="cw-wnotes-pager-btn"
-              data-quicknotes-page-next
-              disabled={pagerIndex >= filtered.length - 1}
-              onClick={() => goPager(pagerIndex + 1)}
-            >
-              下一页 →
-            </button>
-          </div>
-        </div>
       ) : (
         <div className="cw-wnotes-table" role="table" aria-label="随记列表">
-          <div className="cw-wnotes-table-head" role="row">
-            <span className="cw-wnotes-col-title">标题</span>
-            <span className="cw-wnotes-col-kind">类型</span>
-            <span className="cw-wnotes-col-actions">操作</span>
-          </div>
-          <div className="cw-wnotes-table-body" role="rowgroup">
+        <div className="cw-wnotes-table-body" role="rowgroup">
             {filtered.map((note) => (
               <div
                 key={note.id}

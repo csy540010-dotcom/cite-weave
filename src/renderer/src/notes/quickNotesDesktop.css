@@ -714,58 +714,234 @@
   min-width: 0;
 }
 
-/* 浮窗顶部：从随记库选择已有随记继续写 */
-.cw-qn-source {
+/* 浮窗顶部：从随记库选择已有随记继续写 —— 上下滑动列表 / 左右翻页两种方式 */
+.cw-qn-browse {
   display: flex;
   flex: none;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-
-.cw-qn-source-field {
-  display: flex;
-  flex: 1 1 240px;
-  align-items: center;
+  flex-direction: column;
   gap: 6px;
   min-width: 0;
-  color: #6a6480;
-  font-size: 11.5px;
 }
 
-.cw-qn-source-field > span {
-  flex: none;
-  white-space: nowrap;
-}
-
-.cw-qn-source-select {
-  flex: 1;
+.cw-qn-browse-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid #e2e0ef;
+}
+
+.cw-qn-browse-new {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid #e2ddf2;
   border-radius: 7px;
   background: #ffffff;
-  color: #2c2542;
+  color: #5b4cc2;
   font-family: inherit;
-  font-size: 12px;
-  outline: none;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.cw-qn-source-select:focus {
-  border-color: #7b6ee0;
-  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
+.cw-qn-browse-new:hover {
+  background: #f3f0fd;
 }
 
-.cw-qn-source-tip {
-  flex: 1 1 100%;
+.cw-qn-browse-new.is-active {
+  border-color: #b9aef0;
+  background: #efeafd;
+}
+
+.cw-qn-browse-mode {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #e6e2f4;
+  border-radius: 8px;
+  background: #f4f2fa;
+}
+
+.cw-qn-browse-mode-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #6a6480;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cw-qn-browse-mode-btn:hover {
+  color: #4c38a0;
+}
+
+.cw-qn-browse-mode-btn.is-active {
+  background: #ffffff;
+  color: #4c38a0;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(70, 56, 150, 0.14);
+}
+
+.cw-qn-browse-tip {
+  flex: 1 1 120px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #8b889c;
   font-size: 11px;
+}
+
+/* 上下滑动：纵向滚动的随记列表 */
+.cw-qn-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 112px;
+  padding: 3px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #e9e6f5;
+  border-radius: 9px;
+  background: #fbfaff;
+}
+
+.cw-qn-note-list-empty {
+  padding: 8px 6px;
+  color: #9a97ab;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.cw-qn-note-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #2c2542;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cw-qn-note-item:hover {
+  background: #f2effc;
+}
+
+.cw-qn-note-item.is-active {
+  background: #ebe5fc;
+  color: #3c2f9e;
+  font-weight: 600;
+}
+
+.cw-qn-note-item-ico {
+  flex: none;
+  width: 16px;
+  font-size: 11px;
+}
+
+.cw-qn-note-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-qn-note-item-meta {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #918ea4;
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+/* 左右翻页：一次一条，点箭头 / 左右滑切换 */
+.cw-qn-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  user-select: none;
+}
+
+.cw-qn-pager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #e2ddf2;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #5b4cc2;
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cw-qn-pager-btn:hover:not(:disabled) {
+  background: #f3f0fd;
+}
+
+.cw-qn-pager-btn:disabled {
+  color: #c3c0d2;
+  cursor: default;
+  opacity: 0.65;
+}
+
+.cw-qn-pager-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid #e9e6f5;
+  border-radius: 9px;
+  background: #fbfaff;
+  cursor: grab;
+}
+
+.cw-qn-pager-card:active {
+  cursor: grabbing;
+}
+
+.cw-qn-pager-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #2c2542;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cw-qn-pager-card span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8b889c;
+  font-size: 10.5px;
 }
 
 /* 浮窗内链接栏：贴住工具栏下方，文献列表限高避免挤占正文 */
