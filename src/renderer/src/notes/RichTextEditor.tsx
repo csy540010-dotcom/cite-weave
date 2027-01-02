@@ -49,6 +49,8 @@ type EditorFormatState = {
   inlineCode: boolean
   highlight: boolean
   link: boolean
+  superscript: boolean
+  subscript: boolean
 }
 
 const INITIAL_FORMAT: EditorFormatState = {
@@ -63,7 +65,9 @@ const INITIAL_FORMAT: EditorFormatState = {
   align: 'left',
   inlineCode: false,
   highlight: false,
-  link: false
+  link: false,
+  superscript: false,
+  subscript: false
 }
 
 const BLOCK_TAG_NAMES = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'PRE', 'LI'])
@@ -159,6 +163,228 @@ function selectionIsInside(element: HTMLElement): boolean {
   const selection = window.getSelection()
   if (!selection || selection.rangeCount === 0 || !selection.anchorNode) return false
   return element.contains(selection.anchorNode)
+}
+
+/** 选区快照：记录端点节点 / 偏移与锚点块内文本偏移，DOM 重排后用于把光标放回原处。 */
+type SelectionSnapshot = {
+  startNode: Node
+  startOffset: number
+  endNode: Node
+  endOffset: number
+  collapsed: boolean
+  /** 锚点在其所在块内的文本偏移：原节点被整体移除时用于把光标放回等价位置。 */
+  textOffset: number | null
+}
+
+function captureSelection(editor: HTMLElement, range?: Range | null): SelectionSnapshot | null {
+  const target = range && editor.contains(range.commonAncestorContainer) ? range : currentRangeInside(editor)
+  if (!target) return null
+  const block = getBlockElement(target.startContainer, editor)
+  let textOffset: number | null = null
+  if (block) {
+    try {
+      const before = document.createRange()
+      before.selectNodeContents(block)
+      before.setEnd(target.startContainer, target.startOffset)
+      textOffset = before.toString().length
+    } catch {
+      textOffset = null
+    }
+  }
+  return {
+    startNode: target.startContainer,
+    startOffset: target.startOffset,
+    endNode: target.endContainer,
+    endOffset: target.endOffset,
+    collapsed: target.collapsed,
+    textOffset
+  }
+}
+
+function restoreRangeSnapshot(editor: HTMLElement, snapshot: SelectionSnapshot | null): boolean {
+  if (!snapshot) return false
+  const { startNode, startOffset, endNode, endOffset } = snapshot
+  if (!startNode.isConnected || !editor.contains(startNode)) return false
+  if (!endNode.isConnected || !editor.contains(endNode)) return false
+  const selection = window.getSelection()
+  if (!selection) return false
+  try {
+    const range = document.createRange()
+    range.setStart(startNode, startOffset)
+    range.setEnd(endNode, endOffset)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 在容器内按文本偏移放置折叠光标（节点被替换后仍能回到接近原来的位置）。 */
+function placeCaretAtTextOffset(container: HTMLElement, offset: number): void {
+  const selection = window.getSelection()
+  if (!selection) return
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  let remaining = Math.max(0, offset)
+  let node = walker.nextNode()
+  let last: Text | null = null
+  while (node) {
+    const text = node as Text
+    const length = text.data.length
+    if (remaining <= length) {
+      const range = document.createRange()
+      range.setStart(text, remaining)
+      range.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return
+    }
+    remaining -= length
+    last = text
+    node = walker.nextNode()
+  }
+  const range = document.createRange()
+  if (last) {
+    range.setStart(last, last.data.length)
+    range.collapse(true)
+  } else {
+    range.selectNodeContents(container)
+    range.collapse(true)
+  }
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+/**
+ * 恢复选区：优先按原端点还原（保留原选区 / 光标偏移）；
+ * 端点节点已随 DOM 重排移除时，按锚点文本偏移放进 fallback 块。
+ */
+function restoreSelection(
+  editor: HTMLElement,
+  snapshot: SelectionSnapshot | null,
+  fallback: HTMLElement | null
+): boolean {
+  if (restoreRangeSnapshot(editor, snapshot)) return true
+  if (!fallback) return false
+  if (snapshot && snapshot.textOffset !== null) {
+    placeCaretAtTextOffset(fallback, snapshot.textOffset)
+    return true
+  }
+  setSelectionAtStart(fallback)
+  return true
+}
+
+/** 编辑器内的文本偏移（用于撤销 / 重做后把光标放到大致相同的位置）。 */
+function textOffsetsInEditor(editor: HTMLElement): { start: number; end: number } | null {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0) return null
+  const range = selection.getRangeAt(0)
+  if (!editor.contains(range.commonAncestorContainer)) return null
+  try {
+    const before = document.createRange()
+    before.selectNodeContents(editor)
+    before.setEnd(range.startContainer, range.startOffset)
+    const start = before.toString().length
+    before.setEnd(range.endContainer, range.endOffset)
+    const end = before.toString().length
+    return { start: Math.min(start, end), end: Math.max(start, end) }
+  } catch {
+    return null
+  }
+}
+
+function setCaretByTextOffsets(editor: HTMLElement, start: number, end: number): void {
+  const selection = window.getSelection()
+  if (!selection) return
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode() as Text | null
+  let consumed = 0
+  let startPos: { node: Text; offset: number } | null = null
+  let endPos: { node: Text; offset: number } | null = null
+  while (node) {
+    const length = node.data.length
+    if (!startPos && start <= consumed + length) {
+      startPos = { node, offset: Math.max(0, start - consumed) }
+    }
+    if (!endPos && end <= consumed + length) {
+      endPos = { node, offset: Math.max(0, end - consumed) }
+      break
+    }
+    consumed += length
+    node = walker.nextNode() as Text | null
+  }
+  const range = document.createRange()
+  if (startPos && endPos) {
+    range.setStart(startPos.node, Math.min(startPos.offset, startPos.node.data.length))
+    range.setEnd(endPos.node, Math.min(endPos.offset, endPos.node.data.length))
+  } else {
+    range.selectNodeContents(editor)
+    range.collapse(false)
+  }
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+type HistoryEntry = {
+  html: string
+  start: number
+  end: number
+}
+
+const HISTORY_LIMIT = 60
+
+/** 取编辑器内的有效选区；选区不在编辑器内时回退到最近保存的选区。 */
+function activeRange(editor: HTMLElement, saved: Range | null): Range | null {
+  const live = currentRangeInside(editor)
+  if (live) return live
+  if (saved && editor.contains(saved.commonAncestorContainer)) {
+    const selection = window.getSelection()
+    if (selection) {
+      selection.removeAllRanges()
+      selection.addRange(saved)
+    }
+    return saved.cloneRange()
+  }
+  return null
+}
+
+/** 找到包含 block 的顶层子块（如列表项所在的 ul/ol），用于在列表外插入表格 / 分割线。 */
+function topLevelBlock(block: HTMLElement | null, editor: HTMLElement): HTMLElement | null {
+  let current = block
+  while (current && current.parentElement && current.parentElement !== editor) {
+    current = current.parentElement
+  }
+  return current && current.parentElement === editor ? current : null
+}
+
+/**
+ * 把列表项取出并转成独立的块（标题 / 引用 / 代码块 / 正文）：
+ * 所在列表在前后剩余项处拆分，避免 execCommand('formatBlock') 把整个列表包进 <h1><ul>…
+ */
+function convertListItemToBlock(item: HTMLElement, tag: string): HTMLElement | null {
+  const list = item.parentElement
+  if (!list || (list.tagName !== 'UL' && list.tagName !== 'OL')) return null
+  const parent = list.parentNode
+  if (!parent) return null
+  const children = Array.from(list.children)
+  const index = children.indexOf(item)
+  if (index < 0) return null
+  const splitList = (items: Element[]): HTMLElement | null => {
+    if (items.length === 0) return null
+    const clone = list.cloneNode(false) as HTMLElement
+    for (const child of items) clone.appendChild(child)
+    return clone
+  }
+  const before = splitList(children.slice(0, index))
+  const after = splitList(children.slice(index + 1))
+  const block = document.createElement(tag)
+  while (item.firstChild) block.appendChild(item.firstChild)
+  ensureBlockHasContent(block)
+  if (before) parent.insertBefore(before, list)
+  parent.insertBefore(block, list)
+  if (after) parent.insertBefore(after, list)
+  list.remove()
+  return block
 }
 
 /** 收集选区覆盖的块级元素（尽量支持跨多个顶层段落）。 */
@@ -553,6 +779,10 @@ export default function RichTextEditor({
   const libraryQueryRef = useRef<HTMLInputElement>(null)
   const savedRangeRef = useRef<Range | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  /** 编辑器内撤销 / 重做栈：覆盖自定义 DOM 操作（列表、标题、表格、分割线等），
+   *  浏览器原生 execCommand('undo') 无法撤销这些 DOM 重排。 */
+  const historyRef = useRef<{ entries: HistoryEntry[]; index: number }>({ entries: [], index: -1 })
+  const historyTimerRef = useRef<number | null>(null)
   onChangeRef.current = onChange
   onSaveRef.current = onSave
   onOpenLinkRef.current = onOpenLink
@@ -591,12 +821,32 @@ export default function RichTextEditor({
     const alignElement = findAncestor(anchor, editor, (element) => ALIGN_TAGS.has(element.tagName))
     const alignStyle = alignElement?.style.textAlign || ''
     const align: AlignValue = alignStyle === 'center' ? 'center' : alignStyle === 'right' ? 'right' : 'left'
+    // 已勾选的待办行靠 CSS 画删除线，queryCommandState('strikeThrough') 会误判成「删除线」；
+    // 只有在真的存在 s/strike/del 或行内删除线样式时才算删除线激活。
+    const strikeMarkup = Boolean(
+      findAncestor(
+        anchor,
+        editor,
+        (element) =>
+          element.tagName === 'S' ||
+          element.tagName === 'STRIKE' ||
+          element.tagName === 'DEL' ||
+          /line-through/i.test(element.style.textDecoration || element.style.textDecorationLine || '')
+      )
+    )
+    const todoItem = findAncestor(anchor, editor, (element) => element.tagName === 'LI')
+    const inCheckedTodo = Boolean(
+      todoItem &&
+        todoItem.parentElement &&
+        isTodoList(todoItem.parentElement) &&
+        todoItem.getAttribute('data-checked') === 'true'
+    )
 
     const next: EditorFormatState = {
       bold: query('bold'),
       italic: query('italic'),
       underline: query('underline'),
-      strike: query('strikeThrough'),
+      strike: strikeMarkup || (query('strikeThrough') && !inCheckedTodo),
       unordered: Boolean(list && list.tagName === 'UL' && !todo),
       ordered: Boolean(list && list.tagName === 'OL' && !todo),
       todo,
@@ -604,7 +854,13 @@ export default function RichTextEditor({
       align,
       inlineCode: Boolean(codeElement && !preElement),
       highlight: Boolean(findAncestor(anchor, editor, (element) => element.tagName === 'MARK')),
-      link: Boolean(findAncestor(anchor, editor, (element) => element.tagName === 'A'))
+      link: Boolean(findAncestor(anchor, editor, (element) => element.tagName === 'A')),
+      superscript:
+        query('superscript') ||
+        Boolean(findAncestor(anchor, editor, (element) => element.tagName === 'SUP')),
+      subscript:
+        query('subscript') ||
+        Boolean(findAncestor(anchor, editor, (element) => element.tagName === 'SUB'))
     }
     setFormat((previous) => {
       for (const key of Object.keys(next) as Array<keyof EditorFormatState>) {
@@ -614,6 +870,41 @@ export default function RichTextEditor({
     })
   }, [])
 
+  const snapshotHistory = useCallback((): HistoryEntry => {
+    const editor = editorRef.current
+    const html = editor ? editor.innerHTML : ''
+    const offsets = editor ? textOffsetsInEditor(editor) : null
+    return { html, start: offsets?.start ?? 0, end: offsets?.end ?? 0 }
+  }, [])
+
+  const commitHistory = useCallback(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    const entry = snapshotHistory()
+    const history = historyRef.current
+    const current = history.entries[history.index]
+    if (current && current.html === entry.html) {
+      // 内容未变时只同步光标偏移，不新增历史步
+      history.entries[history.index] = { ...current, start: entry.start, end: entry.end }
+      return
+    }
+    history.entries = history.entries.slice(0, history.index + 1)
+    history.entries.push(entry)
+    if (history.entries.length > HISTORY_LIMIT) {
+      history.entries.splice(0, history.entries.length - HISTORY_LIMIT)
+    }
+    history.index = history.entries.length - 1
+  }, [snapshotHistory])
+
+  /** 执行会修改 DOM 的操作前调用：先把当前内容记入历史，便于撤销回到操作前。 */
+  const beginHistoryChange = useCallback(() => {
+    if (historyTimerRef.current) {
+      window.clearTimeout(historyTimerRef.current)
+      historyTimerRef.current = null
+    }
+    commitHistory()
+  }, [commitHistory])
+
   const emitChange = useCallback(() => {
     const editor = editorRef.current
     if (!editor) return
@@ -622,7 +913,13 @@ export default function RichTextEditor({
     onChangeRef.current(html)
     setIsEmpty(isEmptyEditor(editor))
     updateFormatState()
-  }, [updateFormatState])
+    // 输入 / 命令执行后延迟记入历史：连续输入合并成一步，避免每个字符一条记录
+    if (historyTimerRef.current) window.clearTimeout(historyTimerRef.current)
+    historyTimerRef.current = window.setTimeout(() => {
+      historyTimerRef.current = null
+      commitHistory()
+    }, 450)
+  }, [commitHistory, updateFormatState])
 
   // 外部 value 变化（切换笔记 / 保存后刷新）时同步到编辑器 DOM；自身输入产生的回流不重设，避免光标跳动。
   useLayoutEffect(() => {
@@ -632,11 +929,58 @@ export default function RichTextEditor({
       editor.innerHTML = value || '<p><br></p>'
       lastValueRef.current = value
       setIsEmpty(isEmptyEditor(editor))
+      if (historyTimerRef.current) {
+        window.clearTimeout(historyTimerRef.current)
+        historyTimerRef.current = null
+      }
+      historyRef.current = { entries: [{ html: editor.innerHTML, start: 0, end: 0 }], index: 0 }
     } else if (!editor.innerHTML) {
       editor.innerHTML = '<p><br></p>'
       setIsEmpty(true)
     }
   }, [value])
+
+  useEffect(
+    () => () => {
+      if (historyTimerRef.current) window.clearTimeout(historyTimerRef.current)
+    },
+    []
+  )
+
+  /** 撤销 / 重做：基于内部 HTML 历史栈，自定义 DOM 操作与浏览器命令都能撤回。 */
+  const applyHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const editor = editorRef.current
+      if (!editor) return
+      if (historyTimerRef.current) {
+        window.clearTimeout(historyTimerRef.current)
+        historyTimerRef.current = null
+      }
+      const history = historyRef.current
+      if (!history.entries[history.index]) {
+        historyRef.current = { entries: [{ ...snapshotHistory() }], index: 0 }
+        return
+      }
+      const live = snapshotHistory()
+      // 还有未记入历史的最新输入 / 变更：先把它压栈，撤销应回到它之前的状态
+      if (history.entries[history.index].html !== live.html) commitHistory()
+      const targetIndex = history.index + (direction === 'undo' ? -1 : 1)
+      if (targetIndex < 0 || targetIndex >= history.entries.length) return
+      history.index = targetIndex
+      const entry = history.entries[targetIndex]
+      const html = entry.html || '<p><br></p>'
+      editor.focus()
+      editor.innerHTML = html
+      lastValueRef.current = html
+      setCaretByTextOffsets(editor, entry.start, entry.end)
+      const selection = window.getSelection()
+      if (selection && selection.rangeCount > 0) {
+        savedRangeRef.current = selection.getRangeAt(0).cloneRange()
+      }
+      emitChange()
+    },
+    [commitHistory, emitChange, snapshotHistory]
+  )
 
   useEffect(() => {
     const handleSelectionChange = (): void => {
@@ -667,7 +1011,13 @@ export default function RichTextEditor({
     (command: string, commandValue?: string) => {
       const editor = editorRef.current
       if (!editor) return
-      editor.focus()
+      beginHistoryChange()
+      if (selectionIsInside(editor)) {
+        editor.focus()
+      } else {
+        editor.focus()
+        activeRange(editor, savedRangeRef.current)
+      }
       try {
         document.execCommand(command, false, commandValue)
       } catch {
@@ -675,29 +1025,37 @@ export default function RichTextEditor({
       }
       emitChange()
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const toggleBlock = useCallback(
     (tag: BlockTag) => {
       const editor = editorRef.current
       if (!editor) return
-      const range = currentRangeInside(editor)
+      const range = activeRange(editor, savedRangeRef.current)
       if (!range) return
+      const snapshot = captureSelection(editor, range)
+      beginHistoryChange()
       const current = getBlockTag(range.startContainer, editor)
       if (current === 'li') {
-        // 列表项内先沿用浏览器转换为对应块（尽量避免破坏列表结构）
-        runCommand('formatBlock', `<${tag}>`)
+        // 列表项内切换块类型：把该项从列表里取出并转成目标块，避免生成 <h1><ul><li> 之类的非法嵌套
+        const item = getBlockElement(range.startContainer, editor)
+        if (!item || item.tagName !== 'LI') return
+        const nextTag = tag === 'p' ? 'p' : tag
+        const next = convertListItemToBlock(item, nextTag)
+        if (!next) return
+        restoreSelection(editor, snapshot, next)
+        emitChange()
         return
       }
       const block = getBlockElement(range.startContainer, editor)
       if (!block) return
       const nextTag = current === tag ? 'p' : tag
       const next = replaceBlockTag(block, nextTag)
-      if (!selectionIsInside(next)) setSelectionAtStart(next)
+      restoreSelection(editor, snapshot, next)
       emitChange()
     },
-    [emitChange, runCommand]
+    [beginHistoryChange, emitChange]
   )
 
   const toggleAlign = useCallback(
@@ -713,8 +1071,9 @@ export default function RichTextEditor({
       const editor = editorRef.current
       if (!editor) return
       const selection = window.getSelection()
-      const range = currentRangeInside(editor)
+      const range = activeRange(editor, savedRangeRef.current)
       if (!selection || !range) return
+      beginHistoryChange()
       const tagName = tag.toUpperCase()
       const existing =
         tag === 'code'
@@ -753,7 +1112,7 @@ export default function RichTextEditor({
       selection.addRange(after)
       emitChange()
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const openLinkEditor = useCallback(() => {
@@ -788,6 +1147,7 @@ export default function RichTextEditor({
       const editor = editorRef.current
       const saved = savedRangeRef.current
       if (!editor) return false
+      beginHistoryChange()
       editor.focus()
       if (!saved || !editor.contains(saved.commonAncestorContainer)) {
         setLinkError('原选区已失效，请重新选择文字后再试')
@@ -834,7 +1194,7 @@ export default function RichTextEditor({
       emitChange()
       return true
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const applyLink = useCallback(() => {
@@ -871,10 +1231,18 @@ export default function RichTextEditor({
     (kind: 'ul' | 'ol' | 'todo') => {
       const editor = editorRef.current
       if (!editor) return
-      const range = currentRangeInside(editor)
+      const range = activeRange(editor, savedRangeRef.current)
       if (!range) return
+      const snapshot = captureSelection(editor, range)
+      beginHistoryChange()
       const blocks = collectSelectedBlocks(editor, range)
       if (blocks.length === 0) return
+      const startIndex = Math.max(
+        0,
+        blocks.findIndex(
+          (block) => block === range.startContainer || block.contains(range.startContainer)
+        )
+      )
       const firstItem = blocks[0].tagName === 'LI' ? blocks[0] : null
       const list = firstItem?.parentElement
       if (firstItem && list && (list.tagName === 'UL' || list.tagName === 'OL')) {
@@ -884,59 +1252,75 @@ export default function RichTextEditor({
         const items = selectedItems.length > 0 ? selectedItems : [firstItem]
         const isTodo = list.getAttribute('data-todo') === 'true'
         const listTag = list.tagName.toLowerCase()
+        const activeItem =
+          items.find(
+            (item) => item === range.startContainer || item.contains(range.startContainer)
+          ) ?? items[0]
+        let fallback: HTMLElement | null = activeItem
+        const dropTodoMarks = (target: HTMLElement): void => {
+          target.removeAttribute('data-todo')
+          for (const item of Array.from(target.querySelectorAll('li'))) item.removeAttribute('data-checked')
+        }
         if (kind === 'todo') {
           if (isTodo) {
-            list.removeAttribute('data-todo')
-            for (const item of Array.from(list.querySelectorAll('li'))) item.removeAttribute('data-checked')
+            dropTodoMarks(list)
           } else if (listTag === 'ol') {
-            convertListType(list, 'ul', true)
+            const next = convertListType(list, 'ul', true)
+            fallback = next.querySelector('li')
           } else {
             list.setAttribute('data-todo', 'true')
+            for (const item of Array.from(list.querySelectorAll('li'))) {
+              if (!item.hasAttribute('data-checked')) item.setAttribute('data-checked', 'false')
+            }
           }
         } else if (kind === 'ul') {
           if (listTag === 'ul') {
             if (isTodo) {
-              list.removeAttribute('data-todo')
-              for (const item of Array.from(list.querySelectorAll('li'))) item.removeAttribute('data-checked')
+              dropTodoMarks(list)
             } else {
               const paragraphs = dissolveListItems(list, items)
-              const paragraph = paragraphs[paragraphs.length - 1]
-              if (paragraph && !selectionIsInside(paragraph)) setSelectionAtStart(paragraph)
+              const activeIndex = Math.max(0, items.indexOf(activeItem))
+              fallback = paragraphs[Math.min(activeIndex, paragraphs.length - 1)] ?? null
             }
           } else {
-            convertListType(list, 'ul', false)
+            const next = convertListType(list, 'ul', false)
+            fallback = next.querySelector('li')
           }
         } else if (listTag === 'ol') {
           if (isTodo) {
-            list.removeAttribute('data-todo')
-            for (const item of Array.from(list.querySelectorAll('li'))) item.removeAttribute('data-checked')
+            dropTodoMarks(list)
           } else {
             const paragraphs = dissolveListItems(list, items)
-            const paragraph = paragraphs[paragraphs.length - 1]
-            if (paragraph && !selectionIsInside(paragraph)) setSelectionAtStart(paragraph)
+            const activeIndex = Math.max(0, items.indexOf(activeItem))
+            fallback = paragraphs[Math.min(activeIndex, paragraphs.length - 1)] ?? null
           }
         } else {
-          convertListType(list, 'ol', false)
+          const next = convertListType(list, 'ol', false)
+          fallback = next.querySelector('li')
         }
+        // 列表结构重排后把光标 / 选区放回原条目，避免选区掉到编辑器根节点导致后续按钮失效
+        restoreSelection(editor, snapshot, fallback)
         emitChange()
         return
       }
       if (blocks.length === 1 && blocks[0].tagName === 'LI') return
       const result = createListFromBlocks(blocks, kind)
       if (result) {
-        const targetItem = result.items[result.items.length - 1] ?? result.items[0]
-        if (targetItem && !selectionIsInside(targetItem)) setSelectionAtStart(targetItem)
+        const targetItem =
+          result.items[Math.min(startIndex, result.items.length - 1)] ?? result.items[0] ?? null
+        restoreSelection(editor, snapshot, targetItem)
       }
       emitChange()
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const clearFormat = useCallback(() => {
     const editor = editorRef.current
     if (!editor) return
-    const range = currentRangeInside(editor)
+    const range = activeRange(editor, savedRangeRef.current)
     if (!range) return
+    beginHistoryChange()
     editor.focus()
     try {
       document.execCommand('removeFormat', false)
@@ -952,7 +1336,7 @@ export default function RichTextEditor({
       }
     }
     emitChange()
-  }, [emitChange])
+  }, [beginHistoryChange, emitChange])
 
   const handleInput = useCallback(() => {
     emitChange()
@@ -1005,17 +1389,19 @@ export default function RichTextEditor({
       const rect = listItem.getBoundingClientRect()
       if (event.clientX - rect.left > 24) return
       event.preventDefault()
+      beginHistoryChange()
       const checked = listItem.getAttribute('data-checked') === 'true'
       listItem.setAttribute('data-checked', checked ? 'false' : 'true')
       emitChange()
     },
-    [emitChange, openLinkHref]
+    [beginHistoryChange, emitChange, openLinkHref]
   )
 
   const insertImageElements = useCallback(
     (items: Array<{ dataUrl: string; alt: string }>) => {
       const editor = editorRef.current
       if (!editor || !items.length) return
+      beginHistoryChange()
       editor.focus()
       const selection = window.getSelection()
       if (!selection) return
@@ -1062,7 +1448,7 @@ export default function RichTextEditor({
       savedRangeRef.current = null
       emitChange()
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const insertImageFiles = useCallback(
@@ -1110,9 +1496,13 @@ export default function RichTextEditor({
     if (!editor) return
     editor.focus()
     const selection = window.getSelection()
-    const range = currentRangeInside(editor)
-    if (!selection || !range) return
-    const block = getBlockElement(range.startContainer, editor)
+    const range = activeRange(editor, savedRangeRef.current)
+    if (!selection) return
+    beginHistoryChange()
+    // 在列表 / 引用内插入时按最外层块定位，避免把 <hr><p> 塞进 <ul> 里
+    const block = range
+      ? topLevelBlock(getBlockElement(range.startContainer, editor), editor)
+      : null
     const paragraph = document.createElement('p')
     paragraph.appendChild(document.createElement('br'))
     const rule = document.createElement('hr')
@@ -1124,13 +1514,15 @@ export default function RichTextEditor({
       editor.appendChild(paragraph)
     }
     setSelectionAtStart(paragraph)
+    savedRangeRef.current = selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null
     emitChange()
-  }, [emitChange])
+  }, [beginHistoryChange, emitChange])
 
   /** 插入一个 3 列 4 行的表格（表头 + 3 行数据），并在表格后补一个段落方便继续输入。 */
   const insertTable = useCallback(() => {
     const editor = editorRef.current
     if (!editor) return
+    beginHistoryChange()
     const table = document.createElement('table')
     const headRow = document.createElement('tr')
     for (let col = 1; col <= 3; col += 1) {
@@ -1153,9 +1545,10 @@ export default function RichTextEditor({
     table.appendChild(thead)
     table.appendChild(tbody)
 
-    const range = currentRangeInside(editor)
-    let block = range ? getBlockElement(range.startContainer, editor) : null
-    if (block && block.parentElement !== editor) block = null
+    const range = activeRange(editor, savedRangeRef.current)
+    const block = range
+      ? topLevelBlock(getBlockElement(range.startContainer, editor), editor)
+      : null
     if (block && block.tagName === 'P' && !(block.textContent || '').trim() && !block.querySelector('img, table')) {
       block.replaceWith(table)
     } else if (block) {
@@ -1174,7 +1567,7 @@ export default function RichTextEditor({
       savedRangeRef.current = afterSelection.getRangeAt(0).cloneRange()
     }
     emitChange()
-  }, [emitChange])
+  }, [beginHistoryChange, emitChange])
 
   /**
    * 在光标处插入 HTML（论文引用角标、AI 润色片段等）；无有效选区时追加到正文末尾。
@@ -1185,6 +1578,7 @@ export default function RichTextEditor({
     (html: string) => {
       const editor = editorRef.current
       if (!editor || !html) return
+      beginHistoryChange()
       editor.focus()
       const selection = window.getSelection()
       if (!selection) return
@@ -1285,7 +1679,7 @@ export default function RichTextEditor({
       }
       emitChange()
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const focusEnd = useCallback(() => {
@@ -1326,6 +1720,7 @@ export default function RichTextEditor({
       const text = clipboard.getData('text/plain')
       if (!html && !text) return
       event.preventDefault()
+      beginHistoryChange()
       if (html && html.trim()) {
         const safe = sanitizeRichHtml(html)
         const hasText = Boolean(safe.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim())
@@ -1358,7 +1753,7 @@ export default function RichTextEditor({
       }
       emitChange()
     },
-    [emitChange, insertImageFiles]
+    [beginHistoryChange, emitChange, insertImageFiles]
   )
 
   const handleDragOver = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
@@ -1394,6 +1789,7 @@ export default function RichTextEditor({
     (block: HTMLElement, beforeRange: Range, kind: 'h1' | 'h2' | 'h3' | 'h4' | 'quote' | 'ul' | 'ol' | 'todo') => {
       const editor = editorRef.current
       if (!editor) return
+      beginHistoryChange()
       beforeRange.deleteContents()
       const selection = window.getSelection()
       if (!selection) return
@@ -1420,7 +1816,7 @@ export default function RichTextEditor({
       if (!selectionIsInside(next)) setSelectionAtStart(next)
       emitChange()
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const handleMarkdownSpace = useCallback(
@@ -1488,6 +1884,7 @@ export default function RichTextEditor({
 
       if (block.tagName === 'PRE') {
         event.preventDefault()
+        beginHistoryChange()
         document.execCommand('insertLineBreak', false)
         emitChange()
         return true
@@ -1495,6 +1892,7 @@ export default function RichTextEditor({
 
       if (block.tagName !== 'LI' && (block.textContent || '').trim() === '```') {
         event.preventDefault()
+        beginHistoryChange()
         block.textContent = ''
         const pre = replaceBlockTag(block, 'pre')
         setSelectionAtStart(pre)
@@ -1504,6 +1902,7 @@ export default function RichTextEditor({
 
       if (HEADING_TAGS.has(block.tagName)) {
         event.preventDefault()
+        beginHistoryChange()
         if (!(block.textContent || '').trim()) {
           const paragraph = document.createElement('p')
           paragraph.appendChild(document.createElement('br'))
@@ -1539,6 +1938,7 @@ export default function RichTextEditor({
 
       if (block.tagName === 'BLOCKQUOTE' && !(block.textContent || '').trim()) {
         event.preventDefault()
+        beginHistoryChange()
         const paragraph = document.createElement('p')
         paragraph.appendChild(document.createElement('br'))
         block.replaceWith(paragraph)
@@ -1551,6 +1951,7 @@ export default function RichTextEditor({
         const list = block.parentElement
         if (list && isTodoList(list) && !(block.textContent || '').trim()) {
           event.preventDefault()
+          beginHistoryChange()
           const paragraph = document.createElement('p')
           paragraph.appendChild(document.createElement('br'))
           const items = Array.from(list.children).filter((child) => child.tagName === 'LI')
@@ -1567,7 +1968,7 @@ export default function RichTextEditor({
       }
       return false
     },
-    [emitChange]
+    [beginHistoryChange, emitChange]
   )
 
   const handleKeyDown = useCallback(
@@ -1582,12 +1983,12 @@ export default function RichTextEditor({
       // 显式处理撤销 / 重做：避免被主进程菜单 role 或宿主快捷键拦截后编辑器状态不同步。
       if (mod && !event.altKey && event.key.toLowerCase() === 'z') {
         event.preventDefault()
-        runCommand(event.shiftKey ? 'redo' : 'undo')
+        applyHistory(event.shiftKey ? 'redo' : 'undo')
         return
       }
       if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'y') {
         event.preventDefault()
-        runCommand('redo')
+        applyHistory('redo')
         return
       }
       if (event.key === 'Enter' && !event.shiftKey && !mod && !event.altKey) {
@@ -1598,15 +1999,19 @@ export default function RichTextEditor({
         handleMarkdownSpace(event)
       }
     },
-    [handleEnter, handleMarkdownSpace, runCommand]
+    [applyHistory, handleEnter, handleMarkdownSpace]
   )
 
   const toolbarContent = (
     <>
       <div className="cw-rt-toolbar" role="toolbar" aria-label="正文格式工具条">
         <div className="cw-rt-toolbar-group" data-group="编辑">
-          <ToolButton icon={<ToolIcon name="undo" />} title="撤销 (Ctrl+Z)" onClick={() => runCommand('undo')} />
-          <ToolButton icon={<ToolIcon name="redo" />} title="重做 (Ctrl+Y / Ctrl+Shift+Z)" onClick={() => runCommand('redo')} />
+          <ToolButton icon={<ToolIcon name="undo" />} title="撤销 (Ctrl+Z)" onClick={() => applyHistory('undo')} />
+          <ToolButton
+            icon={<ToolIcon name="redo" />}
+            title="重做 (Ctrl+Y / Ctrl+Shift+Z)"
+            onClick={() => applyHistory('redo')}
+          />
         </div>
         <div className="cw-rt-toolbar-group" data-group="样式">
           <ToolButton
@@ -1695,8 +2100,18 @@ export default function RichTextEditor({
         </div>
         <div className="cw-rt-toolbar-group" data-group="插入">
           <ToolButton label="表格" title="插入表格（表头 + 3 行）" onClick={insertTable} />
-          <ToolButton label="x²" title="上标" onClick={() => runCommand('superscript')} />
-          <ToolButton label="x₂" title="下标" onClick={() => runCommand('subscript')} />
+          <ToolButton
+            label="x²"
+            title="上标"
+            active={format.superscript}
+            onClick={() => runCommand('superscript')}
+          />
+          <ToolButton
+            label="x₂"
+            title="下标"
+            active={format.subscript}
+            onClick={() => runCommand('subscript')}
+          />
         </div>
         <div className="cw-rt-toolbar-group" data-group="对齐">
           <ToolButton

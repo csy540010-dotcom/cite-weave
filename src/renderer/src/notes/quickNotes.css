@@ -1994,7 +1994,7 @@ html.cw-quicknote-window #root {
 .cw-wnotes-table-head,
 .cw-wnotes-row {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) 84px 96px;
+  grid-template-columns: minmax(200px, 1fr) 72px;
   align-items: center;
   column-gap: 10px;
   padding: 0 14px;
@@ -2119,13 +2119,6 @@ html.cw-quicknote-window #root {
 .cw-wnotes-kind-chip.is-todo {
   background: #e9f6ef;
   color: #267a4d;
-}
-
-.cw-wnotes-col-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
 }
 
 /* ===== 浏览方式切换：上下滑动列表 / 左右翻页 ===== */
@@ -2385,11 +2378,6 @@ html.cw-quicknote-window #root {
   color: #66607f;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-
-.cw-wnotes-table-head .cw-wnotes-col-actions {
-  padding-right: 6px;
-  justify-content: flex-end;
 }
 
 .cw-wnotes-row-act {
@@ -2699,7 +2687,7 @@ html.cw-quicknote-window #root {
 @media (max-width: 1180px) {
   .cw-wnotes-table-head,
   .cw-wnotes-row {
-    grid-template-columns: minmax(160px, 1fr) 72px 92px;
+    grid-template-columns: minmax(160px, 1fr) 64px;
   }
 }
 
@@ -2903,20 +2891,6 @@ html.cw-quicknote-window #root {
   outline-offset: -2px;
 }
 
-/* 多选合并 */
-.cw-wnotes-row-check {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 0 2px 0 0;
-  accent-color: #6b5bd2;
-  cursor: pointer;
-}
-
-.cw-wnotes-row.is-selected {
-  background: #f5f2ff;
-}
-
 .cw-wnotes-row.is-dragging {
   opacity: 0.5;
 }
@@ -2925,32 +2899,6 @@ body.cw-wnotes-row-dragging,
 body.cw-wnotes-row-dragging .cw-wnotes-row {
   cursor: grabbing;
   user-select: none;
-}
-
-.cw-wnotes-selected {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #5b4cc2;
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.cw-wnotes-merge-btn {
-  height: 24px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: #5b45a8;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cw-wnotes-merge-btn:hover {
-  background: #4c3a91;
 }
 
 /* 整行拖拽时跟随鼠标的提示块 */
@@ -3009,4 +2957,261 @@ body.cw-wnotes-row-dragging .cw-wnotes-row {
 
 .cw-notes-notice-undo:hover {
   background: rgba(255, 255, 255, 0.3);
+}
+
+/* ===== 随记列表：右键菜单（置顶 / 合并 / 删除） ===== */
+.cw-notes-ctx-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+}
+
+.cw-notes-context-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 188px;
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid #e3e0ef;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 14px 34px rgba(30, 35, 70, 0.2);
+}
+
+.cw-notes-context-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #2c2542;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cw-notes-context-item:hover {
+  background: #f3f0fd;
+  color: #4c38a0;
+}
+
+.cw-notes-context-item.is-danger {
+  color: #b42318;
+}
+
+.cw-notes-context-item.is-danger:hover {
+  background: #fdecec;
+  color: #b42318;
+}
+
+.cw-notes-context-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: #efeef5;
+}
+
+/* ===== 合并随记对话框 ===== */
+.cw-notes-dialog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  background: rgba(24, 20, 46, 0.32);
+}
+
+.cw-notes-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 40px));
+  max-height: min(560px, calc(100vh - 60px));
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(24, 20, 46, 0.28);
+}
+
+.cw-notes-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cw-notes-dialog-head strong {
+  color: #1f2430;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cw-notes-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #8a8798;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cw-notes-dialog-close:hover {
+  background: #f3f0fa;
+  color: #3f3554;
+}
+
+.cw-notes-dialog-desc {
+  margin: 8px 0 10px;
+  color: #6a6480;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.cw-notes-dialog-search {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid #e2e0ef;
+  border-radius: 8px;
+  outline: none;
+  background: #ffffff;
+  color: #2c2542;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.cw-notes-dialog-search:focus {
+  border-color: #7b6ee0;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
+}
+
+.cw-notes-dialog-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 96px;
+  margin: 10px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cw-notes-dialog-empty {
+  padding: 28px 0;
+  color: #9a97ab;
+  font-size: 12px;
+  text-align: center;
+}
+
+.cw-notes-dialog-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cw-notes-dialog-item:hover {
+  background: #f8f6fe;
+}
+
+.cw-notes-dialog-item.is-picked {
+  background: #f1edfb;
+}
+
+.cw-notes-dialog-item input {
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: #6b5bd2;
+  cursor: pointer;
+}
+
+.cw-notes-dialog-item-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cw-notes-dialog-item-main strong {
+  overflow: hidden;
+  color: #2c2542;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-notes-dialog-item-main em {
+  overflow: hidden;
+  color: #8b889c;
+  font-size: 11px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-notes-dialog-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.cw-notes-dialog-count {
+  flex: 1;
+  color: #8b889c;
+  font-size: 11.5px;
+}
+
+.cw-notes-dialog-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid #e2e0ef;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #4a4560;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cw-notes-dialog-btn:hover:not(:disabled) {
+  background: #f6f4fc;
+}
+
+.cw-notes-dialog-btn.is-primary {
+  border-color: #5b45a8;
+  background: #5b45a8;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.cw-notes-dialog-btn.is-primary:hover:not(:disabled) {
+  background: #4c3a91;
+}
+
+.cw-notes-dialog-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

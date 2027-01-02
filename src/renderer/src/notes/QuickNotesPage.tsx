@@ -4,7 +4,14 @@
  * - 主区为列表式管理（搜索、排序、类型筛选、新建下拉：文本笔记 / 待办清单），支持拖拽到左侧分类；
  * - 点击条目或新建后进入普通笔记式内页：文本笔记写正文，待办清单为可勾选清单；自动保存并同步到浮窗 / 阅读器侧栏。
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent
+} from 'react'
 import RichTextEditor from './RichTextEditor'
 import QuickTodoEditor from './QuickTodoEditor'
 import QuickNoteTagEditor from './QuickNoteTagEditor'
@@ -89,8 +96,12 @@ export default function QuickNotesPage({
   const [notice, setNotice] = useState('')
   /** 最近一次可撤销的删除 / 移入回收站 / 恢复 / 合并操作；Ctrl+Z 或点提示条里的「撤销」还原。 */
   const [undoAction, setUndoAction] = useState<UndoAction | null>(null)
-  /** 多选（用于合并）：当前勾选的随记 id。 */
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  /** 行右键菜单：被右键的随记 id 与鼠标位置（clientX/clientY）。 */
+  const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  /** 合并随记对话框：以该随记为首条，与勾选的其它随记合并。 */
+  const [mergeSourceId, setMergeSourceId] = useState<string | null>(null)
+  const [mergePicked, setMergePicked] = useState<string[]>([])
+  const [mergeQuery, setMergeQuery] = useState('')
   /** 正在用指针拖拽的随记行（整行可拖到左侧分类 / 随记库 / 回收站）。 */
   const [rowDrag, setRowDrag] = useState<{
     note: QuickNote
@@ -227,7 +238,7 @@ export default function QuickNotesPage({
       flash('已撤销：随记已放回回收站')
     } else {
       restoreQuickNote(note)
-      flash('已撤销：随记已恢复')
+      flash('已撤销：随记已放回回收站')
     }
     setUndoAction(null)
   }
@@ -259,6 +270,7 @@ export default function QuickNotesPage({
   }, [undoAction])
 
   const openNote = (id: string): void => {
+    setContextMenu(null)
     setEditingId(id)
     setDraft(null)
     setLocalTodos(null)
@@ -387,7 +399,7 @@ export default function QuickNotesPage({
     if (!note) return
     updateQuickNote(id, { trashedAt: Date.now() })
     setUndoAction({ kind: 'trash', note })
-    flash('已移入回收站 · Ctrl+Z 撤销', 4200)
+    flash('已移入回收站', 4200)
   }
 
   const restoreNote = (id: string): void => {
@@ -395,7 +407,7 @@ export default function QuickNotesPage({
     if (!note) return
     updateQuickNote(id, { trashedAt: null })
     setUndoAction({ kind: 'restore', note })
-    flash('已恢复随记 · Ctrl+Z 撤销', 4200)
+    flash('已恢复随记', 4200)
   }
 
   const deleteNote = (id: string): void => {
@@ -403,14 +415,14 @@ export default function QuickNotesPage({
     if (!note) return
     deleteQuickNote(id)
     setUndoAction({ kind: 'delete', note })
-    flash('已彻底删除 · Ctrl+Z 撤销', 4200)
+    flash('已彻底删除', 4200)
   }
 
   const trashActive = (): void => {
     if (!activeNote) return
     updateQuickNote(activeNote.id, { trashedAt: Date.now() })
     setUndoAction({ kind: 'trash', note: activeNote })
-    flash('已移入回收站 · Ctrl+Z 撤销', 4200)
+    flash('已移入回收站', 4200)
     setEditingId(null)
     setLocalTodos(null)
   }
@@ -419,7 +431,7 @@ export default function QuickNotesPage({
     if (!activeNote) return
     updateQuickNote(activeNote.id, { trashedAt: null })
     setUndoAction({ kind: 'restore', note: activeNote })
-    flash('已恢复随记 · Ctrl+Z 撤销', 4200)
+    flash('已恢复随记', 4200)
     setEditingId(null)
     setLocalTodos(null)
   }
@@ -428,45 +440,66 @@ export default function QuickNotesPage({
     if (!activeNote) return
     deleteQuickNote(activeNote.id)
     setUndoAction({ kind: 'delete', note: activeNote })
-    flash('已彻底删除 · Ctrl+Z 撤销', 4200)
+    flash('已彻底删除', 4200)
     setEditingId(null)
     setLocalTodos(null)
   }
 
-  const viewKey =
-    view.kind === 'collection' || view.kind === 'tag' ? `${view.kind}:${view.name}` : view.kind
-  // 切换视图 / 随记变动后清理无效勾选，避免误合并不可见的随记。
-  useEffect(() => {
-    setSelectedIds((prev) => {
-      const alive = new Set(notes.filter((note) => !note.trashedAt).map((note) => note.id))
-      const next = prev.filter((id) => alive.has(id))
-      return next.length === prev.length ? prev : next
-    })
-  }, [notes])
-  useEffect(() => {
-    setSelectedIds([])
-  }, [viewKey])
-
-  const toggleSelect = (id: string): void => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  const openContextMenu = (event: ReactMouseEvent<HTMLDivElement>, id: string): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    setContextMenu({ id, x: event.clientX, y: event.clientY })
   }
 
-  /** 合并当前勾选（≥2 条）：按列表显示顺序合并成一条，原随记移入回收站，可 Ctrl+Z 撤销。 */
-  const mergeSelected = (): void => {
-    const ids = filtered.filter((note) => selectedIds.includes(note.id)).map((note) => note.id)
-    if (ids.length < 2) {
-      flash('请至少勾选两条随记再合并')
+  const closeMergeDialog = (): void => {
+    setMergeSourceId(null)
+    setMergePicked([])
+    setMergeQuery('')
+  }
+
+  const openMergeDialog = (sourceId: string): void => {
+    setContextMenu(null)
+    setMergeSourceId(sourceId)
+    setMergePicked([])
+    setMergeQuery('')
+  }
+
+  const toggleMergePick = (id: string): void => {
+    setMergePicked((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  /** 确认合并：源随记排第一，其余按列表顺序；原随记移入回收站，可 Ctrl+Z 撤销。 */
+  const confirmMerge = (): void => {
+    if (!mergeSourceId) return
+    const others = notes
+      .filter((note) => !note.trashedAt && note.id !== mergeSourceId && mergePicked.includes(note.id))
+      .map((note) => note.id)
+    if (others.length === 0) {
+      flash('请至少勾选一条要一起合并的随记')
       return
     }
-    const result = mergeQuickNotes(ids)
+    const result = mergeQuickNotes([mergeSourceId, ...others])
     if (!result) {
       flash('合并失败，请重试')
       return
     }
-    setSelectedIds([])
+    closeMergeDialog()
     setUndoAction({ kind: 'merge', note: result.note, sources: result.sources })
-    flash(`已合并 ${result.sources.length} 条随记 · Ctrl+Z 撤销`, 4200)
+    flash(`已合并 ${result.sources.length} 条随记`, 4200)
   }
+
+  // 右键菜单 / 合并对话框：按 Esc 关闭。
+  useEffect(() => {
+    if (!contextMenu && !mergeSourceId) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      if (mergeSourceId) closeMergeDialog()
+      else setContextMenu(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [contextMenu, mergeSourceId])
 
   /** 行拖拽用的最新动作引用，避免拖拽过程中因状态更新反复重绑监听。 */
   const rowDragActionsRef = useRef({ workspace, flash, trashNote })
@@ -476,11 +509,8 @@ export default function QuickNotesPage({
     if (view.kind === 'trash' || event.button !== 0) return
     const target = event.target as HTMLElement | null
     if (target?.closest('button, input, textarea, select, a')) return
-    const ids = selectedIds.includes(note.id)
-      ? filtered.filter((item) => selectedIds.includes(item.id)).map((item) => item.id)
-      : [note.id]
     rowDragRef.current = {
-      ids: ids.includes(note.id) ? ids : [note.id],
+      ids: [note.id],
       note,
       startX: event.clientX,
       startY: event.clientY,
@@ -770,22 +800,6 @@ export default function QuickNotesPage({
             <span data-quicknotes-todo-summary> · 未完成 {todoSummary.pending} · 已完成 {todoSummary.done}</span>
           )}
         </span>
-        {!isTrashView && selectedIds.length > 0 && (
-          <span className="cw-wnotes-selected" data-quicknotes-selected>
-            已选 {selectedIds.length} 条
-            {selectedIds.length >= 2 && (
-              <button
-                type="button"
-                className="cw-wnotes-merge-btn"
-                data-quicknotes-merge
-                title="把勾选的随记合并为一条（原随记移入回收站，可 Ctrl+Z 撤销）"
-                onClick={mergeSelected}
-              >
-                合并所选
-              </button>
-            )}
-          </span>
-        )}
         <div className="cw-notes-new-wrap">
           <button
             type="button"
@@ -887,13 +901,13 @@ export default function QuickNotesPage({
             {filtered.map((note) => (
               <div
                 key={note.id}
-                className={`cw-wnotes-row${selectedIds.includes(note.id) ? ' is-selected' : ''}${
-                  rowDrag?.note.id === note.id ? ' is-dragging' : ''
-                }`}
+                className={`cw-wnotes-row${rowDrag?.note.id === note.id ? ' is-dragging' : ''}`}
                 role="row"
                 tabIndex={0}
                 data-quicknote-row={note.id}
                 data-quicknote-kind={note.kind}
+                title="单击打开 · 右键：置顶 / 合并 / 删除 · 按住拖到左侧分类"
+                onContextMenu={(event) => openContextMenu(event, note.id)}
                 onPointerDown={(event) => startRowDrag(event, note)}
                 onClick={() => {
                   if (suppressRowClickRef.current) {
@@ -914,17 +928,6 @@ export default function QuickNotesPage({
                 }}
               >
                 <span className="cw-wnotes-col-title">
-                  {!isTrashView && (
-                    <input
-                      type="checkbox"
-                      className="cw-wnotes-row-check"
-                      data-quicknote-select={note.id}
-                      aria-label={`选择随记：${note.title || (note.kind === 'todo' ? '未命名待办' : '未命名随记')}`}
-                      checked={selectedIds.includes(note.id)}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={() => toggleSelect(note.id)}
-                    />
-                  )}
                   {/* 整行按住即可拖动（移动超过 6px 才算拖动），把手只作提示 */}
                   {!isTrashView && (
                     <span
@@ -980,66 +983,242 @@ export default function QuickNotesPage({
                     {note.kind === 'todo' ? '待办' : '文本'}
                   </span>
                 </span>
-                <span className="cw-wnotes-col-actions">
-                  {isTrashView ? (
-                    <>
-                      <button
-                        type="button"
-                        className="cw-wnotes-row-act"
-                        data-quicknote-restore={note.id}
-                        title="恢复"
-                        aria-label="恢复随记"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          restoreNote(note.id)
-                        }}
-                      >
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M4 12a8 8 0 1 0 2.4-5.7" />
-                          <path d="M4 4v4h4" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        className="cw-wnotes-row-act is-danger"
-                        data-quicknote-delete={note.id}
-                        title="彻底删除"
-                        aria-label="彻底删除随记"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          deleteNote(note.id)
-                        }}
-                      >
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
-                          <path d="M10 11v6M14 11v6" />
-                        </svg>
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="cw-wnotes-row-act is-danger"
-                      data-quicknote-delete={note.id}
-                      title="移入回收站"
-                      aria-label="移入回收站"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        trashNote(note.id)
-                      }}
-                    >
-                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
-                        <path d="M10 11v6M14 11v6" />
-                      </svg>
-                    </button>
-                  )}
-                </span>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      {contextMenu &&
+        (() => {
+          const target = notes.find((note) => note.id === contextMenu.id)
+          if (!target) return null
+          const inTrash = Boolean(target.trashedAt) || isTrashView
+          const menuWidth = 188
+          const menuHeight = inTrash ? 170 : 190
+          const left = Math.max(8, Math.min(contextMenu.x, window.innerWidth - menuWidth - 8))
+          const top = Math.max(8, Math.min(contextMenu.y, window.innerHeight - menuHeight - 8))
+          return (
+            <>
+              <div
+                className="cw-notes-ctx-mask"
+                data-quicknotes-context-mask
+                onClick={() => setContextMenu(null)}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setContextMenu(null)
+                }}
+              />
+              <div
+                className="cw-notes-context-menu"
+                role="menu"
+                aria-label="随记操作"
+                data-quicknotes-context-menu
+                style={{ left, top }}
+                onContextMenu={(event) => event.preventDefault()}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="cw-notes-context-item"
+                  data-quicknote-ctx-open
+                  onClick={() => {
+                    setContextMenu(null)
+                    openNote(target.id)
+                  }}
+                >
+                  打开随记
+                </button>
+                {!inTrash && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cw-notes-context-item"
+                    data-quicknote-ctx-pin
+                    onClick={() => {
+                      setContextMenu(null)
+                      updateQuickNote(target.id, { pinned: !target.pinned })
+                      flash(target.pinned ? '已取消置顶' : '已置顶')
+                    }}
+                  >
+                    {target.pinned ? '☆ 取消置顶' : '★ 置顶'}
+                  </button>
+                )}
+                {!inTrash && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cw-notes-context-item"
+                    data-quicknote-ctx-merge
+                    title="把这条随记与其它随记合并为一条"
+                    onClick={() => openMergeDialog(target.id)}
+                  >
+                    合并随记…
+                  </button>
+                )}
+                <span className="cw-notes-context-sep" role="separator" />
+                {inTrash ? (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cw-notes-context-item"
+                      data-quicknote-restore={target.id}
+                      onClick={() => {
+                        setContextMenu(null)
+                        restoreNote(target.id)
+                      }}
+                    >
+                      恢复随记
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="cw-notes-context-item is-danger"
+                      data-quicknote-delete={target.id}
+                      onClick={() => {
+                        setContextMenu(null)
+                        deleteNote(target.id)
+                      }}
+                    >
+                      彻底删除
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="cw-notes-context-item is-danger"
+                    data-quicknote-delete={target.id}
+                    onClick={() => {
+                      setContextMenu(null)
+                      trashNote(target.id)
+                    }}
+                  >
+                    移入回收站
+                  </button>
+                )}
+              </div>
+            </>
+          )
+        })()}
+
+      {mergeSourceId &&
+        (() => {
+          const source = notes.find((note) => note.id === mergeSourceId && !note.trashedAt)
+          if (!source) return null
+          const others = notes.filter((note) => !note.trashedAt && note.id !== source.id)
+          const keyword = mergeQuery.trim().toLowerCase()
+          const options = keyword
+            ? others.filter((note) =>
+                [
+                  note.title,
+                  note.content,
+                  note.todoItems.map((item) => item.text).join('\n'),
+                  note.tags.join(' '),
+                  (note.collections ?? []).join(' ')
+                ]
+                  .join('\n')
+                  .toLowerCase()
+                  .includes(keyword)
+              )
+            : others
+          const sourceTitle = source.title || (source.kind === 'todo' ? '未命名待办' : '未命名随记')
+          return (
+            <div
+              className="cw-notes-dialog-mask"
+              data-quicknotes-merge-mask
+              onClick={closeMergeDialog}
+            >
+              <div
+                className="cw-notes-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-label="合并随记"
+                data-quicknotes-merge-dialog
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="cw-notes-dialog-head">
+                  <strong>合并随记</strong>
+                  <button
+                    type="button"
+                    className="cw-notes-dialog-close"
+                    aria-label="关闭"
+                    onClick={closeMergeDialog}
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="cw-notes-dialog-desc">
+                  以「{sourceTitle}」为第一条，与下面勾选的随记合并成一条。原随记会移入回收站，合并后可
+                  Ctrl+Z 撤销。
+                </p>
+                <input
+                  className="cw-notes-dialog-search"
+                  type="search"
+                  value={mergeQuery}
+                  placeholder="搜索要合并的随记标题、正文、标签…"
+                  aria-label="搜索要合并的随记"
+                  data-quicknotes-merge-search
+                  onChange={(event) => setMergeQuery(event.target.value)}
+                />
+                <div className="cw-notes-dialog-list" role="group" aria-label="可合并的随记">
+                  {options.length === 0 ? (
+                    <div className="cw-notes-dialog-empty">
+                      {others.length === 0 ? '随记库里没有其它可合并的随记' : '没有匹配的随记'}
+                    </div>
+                  ) : (
+                    options.map((note) => {
+                      const title = note.title || (note.kind === 'todo' ? '未命名待办' : '未命名随记')
+                      const meta = [
+                        note.kind === 'todo' ? '待办' : '文本',
+                        (note.collections ?? []).map((name) => `📁 ${name}`).join(' '),
+                        note.tags.map((tag) => `#${tag}`).join(' '),
+                        formatTime(note.updatedAt)
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <label
+                          key={note.id}
+                          className={`cw-notes-dialog-item${
+                            mergePicked.includes(note.id) ? ' is-picked' : ''
+                          }`}
+                          data-quicknote-merge-option={note.id}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={mergePicked.includes(note.id)}
+                            onChange={() => toggleMergePick(note.id)}
+                          />
+                          <span className="cw-notes-dialog-item-main">
+                            <strong>{title}</strong>
+                            <em>{meta}</em>
+                          </span>
+                        </label>
+                      )
+                    })
+                  )}
+                </div>
+                <div className="cw-notes-dialog-foot">
+                  <span className="cw-notes-dialog-count">已勾选 {mergePicked.length} 条</span>
+                  <button type="button" className="cw-notes-dialog-btn" onClick={closeMergeDialog}>
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="cw-notes-dialog-btn is-primary"
+                    data-quicknotes-merge-confirm
+                    disabled={mergePicked.length === 0}
+                    onClick={confirmMerge}
+                  >
+                    合并随记
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        })()}
 
       {rowDrag && (
         <div
