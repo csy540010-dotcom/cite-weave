@@ -132,6 +132,13 @@ export async function interpretLink(
     let summaryGeneratedAt: string | undefined
     let summaryError: string | undefined
     const tags = [...draft.tags]
+    // 来源标签识别：公众号文章自动补上「公众号」标签（去重）。
+    if (
+      siteLabel === '微信公众号' &&
+      !tags.some((tag) => tag === '公众号' || tag === '微信公众号')
+    ) {
+      tags.push('公众号')
+    }
     if (aiReady && ai && (title || bodyText)) {
       try {
         progress('正在整理文章内容…')

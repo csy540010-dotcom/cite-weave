@@ -36,6 +36,8 @@ type Props = {
   showRecent?: boolean
   /** 是否在快捷视图显示「收藏」（随记页为 false）。 */
   showFavorites?: boolean
+  /** 标签置顶状态的存储区分（文献库 / 文章库 / 写作 / 随记各存各的）。 */
+  tagStorageKey?: string
   onExit: () => void
 }
 
@@ -105,11 +107,33 @@ export default function FileManagerSidebar({
   rootLabel = '我的文献',
   showRecent = true,
   showFavorites = true,
+  tagStorageKey = 'library',
   onExit
 }: Props) {
   const [query, setQuery] = useState('')
   /** 侧栏栏目：默认文件夹（分类树），可切换到 Zotero 风格的标签视图（标签分类 + 标签搜索）。 */
   const [sideMode, setSideMode] = useState<'folders' | 'tags'>('folders')
+  /** 置顶标签（按小写名保存，置顶顺序在前）；点击标签图标切换。 */
+  const tagPinKey = `citeweave-pinned-tags-${tagStorageKey}`
+  const [pinnedTags, setPinnedTags] = useState<string[]>(() => {
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(tagPinKey) || '[]')
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+    } catch {
+      return []
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(tagPinKey, JSON.stringify(pinnedTags))
+    } catch {
+      /* 本地存储不可用时仅本次会话生效 */
+    }
+  }, [pinnedTags, tagPinKey])
+  const toggleTagPin = (name: string): void => {
+    const key = name.toLowerCase()
+    setPinnedTags((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [key, ...prev]))
+  }
   const [libraryOpen, setLibraryOpen] = useState(true)
   const [creating, setCreating] = useState(false)
   const [draft, setDraft] = useState('')
@@ -177,9 +201,20 @@ export default function FileManagerSidebar({
 
   // 标签视图只列出未进回收站文献的标签；数量为包含该标签的文献数。
   const tagSummary = useMemo(() => collectTagSummary(records), [records])
-  const filteredTags = tagSummary.filter((tag) =>
-    tag.name.toLowerCase().includes(query.trim().toLowerCase())
-  )
+  const filteredTags = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    const pinIndex = new Map(pinnedTags.map((name, index) => [name, index]))
+    return tagSummary
+      .filter((tag) => tag.name.toLowerCase().includes(keyword))
+      .sort((a, b) => {
+        const pa = pinIndex.get(a.name.toLowerCase())
+        const pb = pinIndex.get(b.name.toLowerCase())
+        if (pa !== undefined && pb !== undefined) return pa - pb
+        if (pa !== undefined) return -1
+        if (pb !== undefined) return 1
+        return 0
+      })
+  }, [tagSummary, query, pinnedTags])
   const filteredCollections = collections.filter((name) =>
     name.toLowerCase().includes(query.trim().toLowerCase())
   )
@@ -238,6 +273,7 @@ export default function FileManagerSidebar({
         <div className="fm-root">
           <div
             className={`fm-root-row ${view.kind === 'all' ? 'active' : ''} ${rootOver ? 'is-drop' : ''}`}
+            data-fm-drop-root=""
             onDragOver={
               onDropRecordsRoot
                 ? (event) => {
@@ -310,6 +346,7 @@ export default function FileManagerSidebar({
                     dropTarget === name ? `drop-target drop-${dropMode}` : ''
                   } ${draggingCollection === name ? 'dragging' : ''}`}
                   style={{ paddingLeft: 10 + depth * 12 }}
+                  data-fm-drop-collection={name}
                   draggable={renaming !== name}
                   onDragStart={(event) => {
                     if (renaming === name) return
@@ -438,23 +475,44 @@ export default function FileManagerSidebar({
                 {filteredTags.map((tag) => {
                   const active =
                     view.kind === 'tag' && view.name.trim().toLowerCase() === tag.name.toLowerCase()
+                  const pinned = pinnedTags.includes(tag.name.toLowerCase())
                   return (
-                    <button
+                    <div
                       key={tag.name}
-                      type="button"
-                      className={`fm-item fm-tag-item ${active ? 'active' : ''}`}
-                      title={
-                        active
-                          ? `取消按标签「${tag.name}」筛选`
-                          : `只看带标签「${tag.name}」的文献（${tag.count} 条）`
-                      }
-                      aria-pressed={active}
-                      onClick={() => onSelectView(active ? { kind: 'all' } : { kind: 'tag', name: tag.name })}
+                      className={`fm-item fm-tag-item ${active ? 'active' : ''}${
+                        pinned ? ' is-pinned' : ''
+                      }`}
+                      data-fm-tag={tag.name}
                     >
-                      <span className="fm-item-icon"><FmIcon name="tag" /></span>
-                      <span className="fm-item-label">{tag.name}</span>
-                      <span className="fm-count">{tag.count}</span>
-                    </button>
+                      <button
+                        type="button"
+                        className={`fm-tag-pin${pinned ? ' is-pinned' : ''}`}
+                        data-fm-tag-pin={tag.name}
+                        title={pinned ? `取消置顶标签「${tag.name}」` : `置顶标签「${tag.name}」`}
+                        aria-label={pinned ? `取消置顶标签 ${tag.name}` : `置顶标签 ${tag.name}`}
+                        aria-pressed={pinned}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          toggleTagPin(tag.name)
+                        }}
+                      >
+                        <FmIcon name="tag" />
+                      </button>
+                      <button
+                        type="button"
+                        className="fm-tag-main"
+                        title={
+                          active
+                            ? `取消按标签「${tag.name}」筛选`
+                            : `只看带标签「${tag.name}」的条目（${tag.count} 条）`
+                        }
+                        aria-pressed={active}
+                        onClick={() => onSelectView(active ? { kind: 'all' } : { kind: 'tag', name: tag.name })}
+                      >
+                        <span className="fm-item-label">{tag.name}</span>
+                        <span className="fm-count">{tag.count}</span>
+                      </button>
+                    </div>
                   )
                 })}
               </div>
@@ -492,6 +550,7 @@ export default function FileManagerSidebar({
         <button
           type="button"
           className={`fm-item ${view.kind === 'trash' ? 'active' : ''} ${trashOver ? 'is-drop' : ''}`}
+          data-fm-drop-trash=""
           title="回收站"
           onClick={() => onSelectView({ kind: 'trash' })}
           onDragOver={(event) => {

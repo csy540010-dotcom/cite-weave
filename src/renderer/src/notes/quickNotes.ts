@@ -343,6 +343,73 @@ export function restoreQuickNote(note: QuickNote): void {
   notify()
 }
 
+export type QuickNoteMergeResult = {
+  note: QuickNote
+  sources: QuickNote[]
+}
+
+/**
+ * 合并多条随记（按传入顺序）：
+ * - 全是待办：待办项按顺序合并成一条待办清单；
+ * - 其它情况：合并成一条文本笔记，每条原随记作为一节（标题 + 正文，待办转成 Markdown 任务列表）；
+ * - 标签、分类取并集；原随记移入回收站（撤销合并时恢复）。
+ */
+export function mergeQuickNotes(ids: string[]): QuickNoteMergeResult | null {
+  const order: string[] = []
+  for (const id of ids) if (id && !order.includes(id)) order.push(id)
+  const all = loadQuickNotes()
+  const sources = order
+    .map((id) => all.find((note) => note.id === id && !note.trashedAt))
+    .filter((note): note is QuickNote => Boolean(note))
+  if (sources.length < 2) return null
+  const tags: string[] = []
+  for (const note of sources) for (const tag of note.tags) if (!tags.includes(tag)) tags.push(tag)
+  const collections: string[] = []
+  for (const note of sources) {
+    for (const name of note.collections ?? []) if (!collections.includes(name)) collections.push(name)
+  }
+  const first = sources[0]
+  const allTodo = sources.every((note) => note.kind === 'todo')
+  const fallbackTitle = allTodo ? '合并待办' : '合并随记'
+  const title = (first.title || '').trim() || fallbackTitle
+  let note: QuickNote
+  if (allTodo) {
+    const todoItems = sources.flatMap((source) => source.todoItems)
+    note = createQuickNote({
+      kind: 'todo',
+      title,
+      todoItems,
+      tags,
+      collections,
+      target: first.target
+    })
+  } else {
+    const sections = sources.map((source) => {
+      const heading = `## ${(source.title || (source.kind === 'todo' ? '待办清单' : '未命名随记')).trim()}`
+      const body =
+        source.kind === 'todo'
+          ? source.todoItems
+              .filter((item) => item.text.trim())
+              .map((item) => `- [${item.done ? 'x' : ' '}] ${item.text.trim()}`)
+              .join('\n')
+          : (source.content || '').trim()
+      return body ? `${heading}\n\n${body}` : heading
+    })
+    note = createQuickNote({
+      kind: 'text',
+      title,
+      content: sections.join('\n\n---\n\n'),
+      tags,
+      collections,
+      target: first.target
+    })
+  }
+  if (sources.some((source) => source.pinned)) updateQuickNote(note.id, { pinned: true })
+  const now = Date.now()
+  for (const source of sources) updateQuickNote(source.id, { trashedAt: now })
+  return { note, sources }
+}
+
 /** 收集全部随记里出现过的标签（供「点选添加标签」使用），按使用次数降序。 */
 export function collectQuickNoteTags(notes: QuickNote[]): string[] {
   const counts = new Map<string, { name: string; count: number }>()

@@ -368,7 +368,6 @@
   margin: 0;
   padding: 8px 18px;
   border: 0;
-  border-top: 1px solid #f0eef7;
   border-bottom: 1px solid #f0eef7;
   border-radius: 0;
   background: #fbfafd;
@@ -433,46 +432,43 @@
 }
 
 /* ---------- 三、随记浮窗（#quick-note）：标题与正文 / 待办同处一张卡片 ---------- */
+/* 标题与正文明确分成两个框：上方标题框，下方正文框（工具栏 + 编辑区） */
 .cw-qn-card {
   display: flex;
   flex: 1;
   min-height: 0;
   flex-direction: column;
+  gap: 8px;
   box-sizing: border-box;
-  border: 1px solid #e2e0ef;
-  border-radius: 12px;
-  background: #ffffff;
-  overflow: hidden;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.cw-qn-card:focus-within {
-  border-color: #c5bcee;
-  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.1);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
 }
 
 .cw-qn-card .cw-qn-title {
   flex: none;
   width: 100%;
-  height: auto;
+  height: 36px;
   box-sizing: border-box;
-  padding: 12px 14px 4px;
-  border: 0;
-  border-radius: 0;
+  padding: 0 12px;
+  border: 1px solid #e2e0ef;
+  border-radius: 10px;
   outline: none;
-  background: transparent;
+  background: #ffffff;
   color: #1f2430;
   font-family: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 1.45;
+  line-height: 1.4;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .cw-qn-card .cw-qn-title:focus {
-  border-color: transparent;
-  box-shadow: none;
+  border-color: #7b6ee0;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
 }
 
 .cw-qn-card .cw-qn-title::placeholder {
@@ -630,6 +626,35 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid #e2e0ef;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.cw-qn-card .cw-qn-md:focus-within {
+  border-color: #c5bcee;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.1);
+}
+
+/* 待办模式下：正文框同样独立成框 */
+.cw-qn-card > .cw-todo.cw-todo--qn {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid #e2e0ef;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.cw-qn-card > .cw-todo.cw-todo--qn:focus-within {
+  border-color: #c5bcee;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.1);
 }
 
 .cw-qn-card .cw-qn-md .cw-rt {
@@ -707,6 +732,10 @@
 .cw-qn-meta-field {
   flex: 1 1 150px;
   min-width: 132px;
+}
+
+.cw-qn-meta-folder {
+  flex: 1 1 220px;
 }
 
 .cw-qn-meta-tags {

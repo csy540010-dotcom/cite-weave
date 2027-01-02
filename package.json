@@ -1,6 +1,6 @@
 {
   "name": "cite-weave",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "license": "AGPL-3.0-or-later",
   "description": "An open-source research knowledge management application with literature management, PDF reading, metadata extraction and plugin ecosystem",
   "main": "./out/main/index.js",

@@ -361,11 +361,9 @@
 
 .fm-tag-item {
   min-width: 0;
-  padding: 0 8px;
-}
-
-.fm-tag-item .fm-item-icon {
-  color: #9a94aa;
+  gap: 2px;
+  padding: 0 4px 0 2px;
+  cursor: default;
 }
 
 .fm-tag-item:hover {
@@ -375,6 +373,73 @@
 .fm-tag-item.active {
   background: #eceaf4;
   color: #4c3a91;
+}
+
+/* 标签图标可点击：置顶 / 取消置顶（置顶的标签排在标签列表最前） */
+.fm-tag-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9a94aa;
+  cursor: pointer;
+}
+
+.fm-tag-pin:hover {
+  background: #e8e2f6;
+  color: #5b45a8;
+}
+
+.fm-tag-pin.is-pinned {
+  color: #5b45a8;
+}
+
+.fm-tag-pin.is-pinned svg {
+  fill: currentColor;
+  fill-opacity: 0.18;
+}
+
+.fm-tag-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fm-tag-main:hover {
+  color: #4c3a91;
+}
+
+/* 随记整行指针拖拽：悬停在可放置目标上的高亮 */
+.fm-root-row.cw-drag-over,
+.fm-item.fm-collection.cw-drag-over {
+  background: #e9e3f8;
+  color: #4c3a91;
+  outline: 1px dashed #8b7bd4;
+  outline-offset: -2px;
+}
+
+.fm-item[data-fm-drop-trash].cw-drag-over {
+  background: #fdecec;
+  color: #b42318;
+  outline: 1px dashed #e08b8b;
+  outline-offset: -2px;
 }
 
 /* 非文件夹视图（最近阅读 / 回收站）固定在分类树下方 */

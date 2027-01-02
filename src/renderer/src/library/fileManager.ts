@@ -2,6 +2,7 @@
  * 文献库二级文件管理栏的纯数据与筛选逻辑。
  * 不依赖 DOM / React，便于单独测试；分类与视图模式用 localStorage 持久化。
  */
+import { clipSourceOf } from './clipSource'
 
 export type LibraryViewKey =
   | { kind: 'all' }
@@ -18,8 +19,32 @@ export type FileManagerRow = {
   collections?: string[]
   /** 条目标签（如 Zotero 标签）：与关键词分开保存。 */
   tags?: string[]
+  /** 剪藏条目才有：原文链接与来源信息，用于来源标签识别（如公众号）。 */
+  link?: string
+  clipSite?: string
+  source?: string
+  isClip?: boolean
+  identifierKind?: string
+  keywords?: string[]
   trashedAt?: number
   reading?: { lastReadAt?: number }
+}
+
+/**
+ * 条目的全部标签（含来源识别标签）：
+ * 微信公众号文章即使没有手动标签，也自动识别出「公众号」标签，供标签视图展示与筛选。
+ */
+export function tagNamesOf(row: FileManagerRow): string[] {
+  const out: string[] = []
+  for (const raw of row.tags ?? []) {
+    const name = String(raw ?? '').replace(/\s+/g, ' ').trim()
+    if (!name) continue
+    if (!out.some((item) => item.toLowerCase() === name.toLowerCase())) out.push(name)
+  }
+  if (row.isClip && clipSourceOf(row).tone === 'wechat') {
+    if (!out.some((item) => item === '公众号' || item === '微信公众号')) out.push('公众号')
+  }
+  return out
 }
 
 /** 管理作用域：文献库、文章库与写作各用各的分类 / 视图配置，互不影响。 */
@@ -185,9 +210,7 @@ export function filterRecordsForView<T extends FileManagerRow>(
       return alive.filter((row) => (row.collections ?? []).includes(view.name))
     case 'tag': {
       const needle = view.name.trim().toLowerCase()
-      return alive.filter((row) =>
-        (row.tags ?? []).some((tag) => String(tag).trim().toLowerCase() === needle)
-      )
+      return alive.filter((row) => tagNamesOf(row).some((tag) => tag.toLowerCase() === needle))
     }
     case 'all':
     default:
@@ -237,9 +260,7 @@ export function collectTagSummary<T extends FileManagerRow>(rows: T[]): TagSumma
   for (const row of rows) {
     if (isTrashed(row)) continue
     const seen = new Set<string>()
-    for (const raw of row.tags ?? []) {
-      const name = String(raw ?? '').replace(/\s+/g, ' ').trim()
-      if (!name) continue
+    for (const name of tagNamesOf(row)) {
       const key = name.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)

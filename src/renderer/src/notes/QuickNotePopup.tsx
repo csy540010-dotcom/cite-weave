@@ -22,7 +22,6 @@ import {
   createQuickNote,
   loadQuickNotes,
   makeTodoItem,
-  quickNoteTargetLabel,
   subscribeQuickNotes,
   updateQuickNote,
   type QuickNote,
@@ -41,21 +40,6 @@ import './notes.css'
 import './quickNotes.css'
 import './quickNotesDesktop.css'
 
-type TargetOption = {
-  value: string
-  label: string
-  target: QuickNoteTarget
-}
-
-type RawRecord = {
-  id?: string
-  name?: string
-  isClip?: boolean
-  identifierKind?: string
-  isArticleMoved?: boolean
-  metadata?: { title?: string }
-}
-
 /** 在浮窗里选择 / 切换已有随记的方式：上下滑动（纵向列表）/ 左右翻页（一次一条）。 */
 type BrowseMode = 'scroll' | 'pager'
 const POPUP_BROWSE_KEY = 'citeweave.quicknote.browse-mode'
@@ -64,55 +48,22 @@ function noteTitleOf(note: QuickNote): string {
   return note.title || (note.kind === 'todo' ? '未命名待办' : '未命名随记')
 }
 
+/** 随记在列表里的附加信息：只显示所在分类，不附带具体文献 / 文章标题。 */
 function noteMetaOf(note: QuickNote): string {
-  if (note.target.kind !== 'standalone') return quickNoteTargetLabel(note.target)
-  return note.collections?.[0] || '随记库'
+  const folder = note.collections?.[0]
+  return folder ? `📁 ${folder}` : '随记库'
 }
 
-function readRecords(key: string): RawRecord[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(parsed) ? (parsed as RawRecord[]) : []
-  } catch {
-    return []
+/** 从阅读器带入的当前文献 / 文章上下文 -> 随记归属（用于新建随记保存到当前文献下）。 */
+function contextTargetOf(context: QuickNoteContext): QuickNoteTarget {
+  if (context.kind === 'standalone' || !context.recordId) return { kind: 'standalone' }
+  return {
+    kind: context.kind,
+    recordId: context.recordId,
+    ...(context.docKey ? { docKey: context.docKey } : {}),
+    ...(context.title ? { title: context.title } : {}),
+    ...(context.page ? { page: context.page } : {})
   }
-}
-
-function recordTitle(record: RawRecord): string {
-  return (record.metadata?.title || record.name || '未命名').trim()
-}
-
-function buildTargetOptions(): TargetOption[] {
-  const options: TargetOption[] = [
-    { value: 'standalone', label: '随记库（独立随记）', target: { kind: 'standalone' } }
-  ]
-  const library = readRecords('citeweave-recent-imports').filter(
-    (record) => record.id && !(record.isClip || record.identifierKind === 'clip' || record.isArticleMoved)
-  )
-  const articles = readRecords('citeweave-article-records').filter((record) => record.id)
-  for (const record of library.slice(0, 120)) {
-    const title = recordTitle(record)
-    options.push({
-      value: `library:${record.id}`,
-      label: `文献 · ${title}`,
-      target: { kind: 'library', recordId: String(record.id), title }
-    })
-  }
-  for (const record of articles.slice(0, 120)) {
-    const title = recordTitle(record)
-    options.push({
-      value: `article:${record.id}`,
-      label: `文章 · ${title}`,
-      target: { kind: 'article', recordId: String(record.id), title }
-    })
-  }
-  return options
-}
-
-function optionValueOf(context: QuickNoteContext): string {
-  if (context.kind === 'library' && context.recordId) return `library:${context.recordId}`
-  if (context.kind === 'article' && context.recordId) return `article:${context.recordId}`
-  return 'standalone'
 }
 
 export default function QuickNotePopup() {
@@ -123,7 +74,6 @@ export default function QuickNotePopup() {
   const [todoDraft, setTodoDraft] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [folder, setFolder] = useState('')
-  const [targetValue, setTargetValue] = useState('standalone')
   const [context, setContext] = useState<QuickNoteContext>({ kind: 'standalone' })
   const [notice, setNotice] = useState('')
   const [maximized, setMaximized] = useState(false)
@@ -147,7 +97,6 @@ export default function QuickNotePopup() {
   const titleRef = useRef<HTMLInputElement>(null)
   const todoInputRef = useRef<HTMLInputElement>(null)
 
-  const baseOptions = useMemo(() => buildTargetOptions(), [])
   const collections = useMemo(() => readCollections('quicknotes'), [])
   useEffect(
     () =>
@@ -163,58 +112,8 @@ export default function QuickNotePopup() {
   const tagSuggestions = useMemo(() => collectQuickNoteTags(notes), [notes])
   contentHtmlRef.current = contentHtml
   editingIdRef.current = editingId
-  const options = useMemo(() => {
-    const buildBase = (): TargetOption[] => {
-      // 从阅读器带入的当前文献 / 文章：补上 docKey / 页码，并保证一定可选
-      if (context.kind === 'standalone' || !context.recordId) return baseOptions
-      const value = optionValueOf(context)
-      const extra = {
-        ...(context.docKey ? { docKey: context.docKey } : {}),
-        ...(context.title ? { title: context.title } : {}),
-        ...(context.page ? { page: context.page } : {})
-      }
-      if (baseOptions.some((item) => item.value === value)) {
-        return baseOptions.map((item) =>
-          item.value === value ? { ...item, target: { ...item.target, ...extra } } : item
-        )
-      }
-      const kindLabel = context.kind === 'article' ? '文章' : '文献'
-      const titleText = context.title || '当前文档'
-      return [
-        baseOptions[0],
-        {
-          value,
-          label: `${kindLabel} · ${titleText}（当前）`,
-          target: {
-            kind: context.kind,
-            recordId: context.recordId,
-            ...extra
-          }
-        },
-        ...baseOptions.slice(1)
-      ]
-    }
-    const base = buildBase()
-    // 正在编辑的已有随记可能属于某个未列出的文献 / 文章：补进选项避免「保存到」显示错位。
-    if (!editingNote) return base
-    const value = optionValueOf(editingNote.target)
-    if (base.some((item) => item.value === value)) return base
-    const kindLabel = editingNote.target.kind === 'article' ? '文章' : '文献'
-    const titleText = editingNote.target.title || '当前文档'
-    return [
-      base[0],
-      {
-        value,
-        label: `${kindLabel} · ${titleText}（随记所属）`,
-        target: editingNote.target
-      },
-      ...base.slice(1)
-    ]
-  }, [baseOptions, context, editingNote])
-
   const applyContext = (next: QuickNoteContext): void => {
     setContext(next)
-    setTargetValue(optionValueOf(next))
     if (next.text && !contentHtmlRef.current && !editingIdRef.current) {
       setContentHtml(plainTextToHtml(next.text))
     }
@@ -284,7 +183,6 @@ export default function QuickNotePopup() {
       setTodoDraft('')
       setTags([])
       setFolder('')
-      setTargetValue(options[0]?.value ?? 'standalone')
       setNotice('')
       window.setTimeout(() => editorRef.current?.focusEnd(), 60)
       return
@@ -296,7 +194,6 @@ export default function QuickNotePopup() {
     setTitle(note.title)
     setTags(note.tags)
     setFolder(note.collections?.[0] ?? '')
-    setTargetValue(optionValueOf(note.target))
     setTodoItems(note.kind === 'todo' ? note.todoItems : [])
     setTodoDraft('')
     setContentHtml(
@@ -335,12 +232,10 @@ export default function QuickNotePopup() {
     collections: string[]
     target: QuickNoteTarget
   } | null => {
-    const selected = options.find((item) => item.value === targetValue)
-    // 编辑已有随记且保存位置未变时沿用原 target，避免丢失文献标题 / 页码等附加信息
-    const sameTarget =
-      editingNote && targetValue === optionValueOf(editingNote.target) ? editingNote.target : null
-    const target = sameTarget ?? selected?.target ?? { kind: 'standalone' as const }
-    const targetCollections = target.kind === 'standalone' && folder ? [folder] : []
+    // 编辑已有随记：保留它原来的归属（含文献标题 / 页码等附加信息）；新建随记：跟随打开浮窗时的阅读上下文
+    const target = editingNote ? editingNote.target : contextTargetOf(context)
+    // 「保存到」= 随记库的文件管理（根目录或某个分类），不再罗列文献 / 文章
+    const targetCollections = folder ? [folder] : []
     if (kind === 'todo') {
       // 未填写文字的空行不保存
       const filled = todoItems.filter((item) => item.text.trim())
@@ -382,8 +277,7 @@ export default function QuickNotePopup() {
       (input.content ?? '') !== (editingNote.kind === 'text' ? editingNote.content : '') ||
       todoKey(input.todoItems ?? []) !== (editingNote.kind === 'todo' ? todoKey(editingNote.todoItems) : '') ||
       input.tags.join('\n') !== editingNote.tags.join('\n') ||
-      input.collections.join('\n') !== (editingNote.collections ?? []).join('\n') ||
-      optionValueOf(input.target) !== optionValueOf(editingNote.target)
+      input.collections.join('\n') !== (editingNote.collections ?? []).join('\n')
     )
   }
 
@@ -413,7 +307,7 @@ export default function QuickNotePopup() {
     if (silent) {
       setNotice(`已自动保存当前随记：${noteTitleOf(saved)}`)
     } else {
-      setNotice(`${updated ? '已更新' : '已保存到'} ${quickNoteTargetLabel(saved.target)}`)
+      setNotice(updated ? '已更新随记' : '已保存到随记库')
     }
     return saved
   }
@@ -495,7 +389,6 @@ export default function QuickNotePopup() {
     }
   }
 
-  const selectedOption = options.find((item) => item.value === targetValue)
   /** 只统计已填写文字的待办（空行不计入进度）。 */
   const filledTodoCount = todoItems.filter((item) => item.text.trim()).length
   const doneCount = todoItems.filter((item) => item.done && item.text.trim()).length
@@ -741,44 +634,23 @@ export default function QuickNotePopup() {
 
       <footer className="cw-qn-foot">
         <div className="cw-qn-meta">
-          <label className="cw-wnotes-meta-field cw-qn-meta-field">
+          <label className="cw-wnotes-meta-field cw-qn-meta-field cw-qn-meta-folder">
             <span>保存到</span>
             <select
               className="cw-wnotes-folder-select"
-              value={targetValue}
-              aria-label="选择随记保存位置"
-              data-quicknote-target
-              onChange={(event) => {
-                setTargetValue(event.target.value)
-                if (event.target.value !== 'standalone') setFolder('')
-              }}
+              value={folder}
+              aria-label="保存到随记库文件夹"
+              data-quicknote-folder
+              onChange={(event) => setFolder(event.target.value)}
             >
-              {options.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
+              <option value="">随记库（根目录）</option>
+              {collections.map((name) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </select>
           </label>
-          {targetValue === 'standalone' && (
-            <label className="cw-wnotes-meta-field cw-qn-meta-field">
-              <span>分类</span>
-              <select
-                className="cw-wnotes-folder-select"
-                value={folder}
-                aria-label="随记库分类"
-                data-quicknote-folder
-                onChange={(event) => setFolder(event.target.value)}
-              >
-                <option value="">随记库（根目录）</option>
-                {collections.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <div className="cw-wnotes-meta-field cw-wnotes-tags-field cw-qn-meta-tags">
             <span>标签</span>
             <QuickNoteTagEditor
@@ -792,15 +664,9 @@ export default function QuickNotePopup() {
         <div className="cw-qn-foot-row">
           <span className="cw-qn-notice" role="status">
             {notice ||
-              (kind === 'todo'
-                ? filledTodoCount > 0
-                  ? `${doneCount}/${filledTodoCount} 项已完成`
-                  : selectedOption
-                    ? `保存到：${selectedOption.label}`
-                    : ''
-                : selectedOption
-                  ? `保存到：${selectedOption.label}`
-                  : '')}
+              (kind === 'todo' && filledTodoCount > 0
+                ? `${doneCount}/${filledTodoCount} 项已完成`
+                : '')}
           </span>
           <span className="cw-qn-tip">Ctrl+Enter 保存 · Esc 关闭</span>
           <button type="button" className="cw-qn-btn" onClick={close}>

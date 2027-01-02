@@ -4,8 +4,7 @@
  * - 主区为列表式管理（搜索、排序、类型筛选、新建下拉：文本笔记 / 待办清单），支持拖拽到左侧分类；
  * - 点击条目或新建后进入普通笔记式内页：文本笔记写正文，待办清单为可勾选清单；自动保存并同步到浮窗 / 阅读器侧栏。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { LIBRARY_ROWS_MIME } from '../library/LibraryView'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import RichTextEditor from './RichTextEditor'
 import QuickTodoEditor from './QuickTodoEditor'
 import QuickNoteTagEditor from './QuickNoteTagEditor'
@@ -16,6 +15,7 @@ import {
   createQuickNote,
   deleteQuickNote,
   makeTodoItem,
+  mergeQuickNotes,
   quickNoteTargetLabel,
   restoreQuickNote,
   todoStats,
@@ -42,10 +42,9 @@ type Draft = {
 
 const DRAFT_ID = '__draft__'
 
-type UndoAction = {
-  kind: 'trash' | 'restore' | 'delete'
-  note: QuickNote
-}
+type UndoAction =
+  | { kind: 'trash' | 'restore' | 'delete'; note: QuickNote }
+  | { kind: 'merge'; note: QuickNote; sources: QuickNote[] }
 
 type Props = {
   workspace: QuickNotesWorkspaceApi
@@ -88,8 +87,27 @@ export default function QuickNotesPage({
   const [draft, setDraft] = useState<Draft | null>(null)
   const [todoInput, setTodoInput] = useState('')
   const [notice, setNotice] = useState('')
-  /** 最近一次可撤销的删除 / 移入回收站 / 恢复操作；Ctrl+Z 或点提示条里的「撤销」还原。 */
+  /** 最近一次可撤销的删除 / 移入回收站 / 恢复 / 合并操作；Ctrl+Z 或点提示条里的「撤销」还原。 */
   const [undoAction, setUndoAction] = useState<UndoAction | null>(null)
+  /** 多选（用于合并）：当前勾选的随记 id。 */
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  /** 正在用指针拖拽的随记行（整行可拖到左侧分类 / 随记库 / 回收站）。 */
+  const [rowDrag, setRowDrag] = useState<{
+    note: QuickNote
+    count: number
+    x: number
+    y: number
+    drop: { type: 'collection' | 'root' | 'trash'; name?: string } | null
+  } | null>(null)
+  const rowDragRef = useRef<{
+    ids: string[]
+    note: QuickNote
+    startX: number
+    startY: number
+    active: boolean
+    hoverEl: HTMLElement | null
+  } | null>(null)
+  const suppressRowClickRef = useRef(false)
   const noticeTimerRef = useRef<number | null>(null)
   /** 文本笔记的 Markdown 所见即所得编辑器内容（HTML）；落库前转回 Markdown，兼容浮窗与侧栏。 */
   const [editorHtml, setEditorHtml] = useState('')
@@ -193,6 +211,13 @@ export default function QuickNotesPage({
 
   const undoLast = (): void => {
     if (!undoAction) return
+    if (undoAction.kind === 'merge') {
+      deleteQuickNote(undoAction.note.id)
+      for (const source of undoAction.sources) updateQuickNote(source.id, { trashedAt: null })
+      flash('已撤销合并：已还原原随记')
+      setUndoAction(null)
+      return
+    }
     const { kind, note } = undoAction
     if (kind === 'trash') {
       updateQuickNote(note.id, { trashedAt: null })
@@ -408,6 +433,143 @@ export default function QuickNotesPage({
     setLocalTodos(null)
   }
 
+  const viewKey =
+    view.kind === 'collection' || view.kind === 'tag' ? `${view.kind}:${view.name}` : view.kind
+  // 切换视图 / 随记变动后清理无效勾选，避免误合并不可见的随记。
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const alive = new Set(notes.filter((note) => !note.trashedAt).map((note) => note.id))
+      const next = prev.filter((id) => alive.has(id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [notes])
+  useEffect(() => {
+    setSelectedIds([])
+  }, [viewKey])
+
+  const toggleSelect = (id: string): void => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  /** 合并当前勾选（≥2 条）：按列表显示顺序合并成一条，原随记移入回收站，可 Ctrl+Z 撤销。 */
+  const mergeSelected = (): void => {
+    const ids = filtered.filter((note) => selectedIds.includes(note.id)).map((note) => note.id)
+    if (ids.length < 2) {
+      flash('请至少勾选两条随记再合并')
+      return
+    }
+    const result = mergeQuickNotes(ids)
+    if (!result) {
+      flash('合并失败，请重试')
+      return
+    }
+    setSelectedIds([])
+    setUndoAction({ kind: 'merge', note: result.note, sources: result.sources })
+    flash(`已合并 ${result.sources.length} 条随记 · Ctrl+Z 撤销`, 4200)
+  }
+
+  /** 行拖拽用的最新动作引用，避免拖拽过程中因状态更新反复重绑监听。 */
+  const rowDragActionsRef = useRef({ workspace, flash, trashNote })
+  rowDragActionsRef.current = { workspace, flash, trashNote }
+
+  const startRowDrag = (event: ReactPointerEvent<HTMLDivElement>, note: QuickNote): void => {
+    if (view.kind === 'trash' || event.button !== 0) return
+    const target = event.target as HTMLElement | null
+    if (target?.closest('button, input, textarea, select, a')) return
+    const ids = selectedIds.includes(note.id)
+      ? filtered.filter((item) => selectedIds.includes(item.id)).map((item) => item.id)
+      : [note.id]
+    rowDragRef.current = {
+      ids: ids.includes(note.id) ? ids : [note.id],
+      note,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      hoverEl: null
+    }
+  }
+
+  // 整行自由拖拽：移动超过阈值后才开始拖，松手时按鼠标位置命中左侧分类 / 随记库根 / 回收站。
+  useEffect(() => {
+    type DropHit = { el: HTMLElement; type: 'collection' | 'root' | 'trash'; name?: string }
+    const resolveDrop = (x: number, y: number): DropHit | null => {
+      const el = document.elementFromPoint(x, y) as HTMLElement | null
+      if (!el) return null
+      const collection = el.closest<HTMLElement>('[data-fm-drop-collection]')
+      if (collection) {
+        return { el: collection, type: 'collection', name: collection.dataset.fmDropCollection || '' }
+      }
+      const root = el.closest<HTMLElement>('[data-fm-drop-root]')
+      if (root) return { el: root, type: 'root' }
+      const trash = el.closest<HTMLElement>('[data-fm-drop-trash]')
+      if (trash) return { el: trash, type: 'trash' }
+      return null
+    }
+    const onMove = (event: PointerEvent): void => {
+      const pending = rowDragRef.current
+      if (!pending) return
+      if (!pending.active) {
+        if (Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY) < 6) return
+        pending.active = true
+        suppressRowClickRef.current = true
+        document.body.classList.add('cw-wnotes-row-dragging')
+      }
+      if (event.cancelable) event.preventDefault()
+      const hit = resolveDrop(event.clientX, event.clientY)
+      if (pending.hoverEl && pending.hoverEl !== hit?.el) pending.hoverEl.classList.remove('cw-drag-over')
+      if (hit?.el) hit.el.classList.add('cw-drag-over')
+      pending.hoverEl = hit?.el ?? null
+      setRowDrag({
+        note: pending.note,
+        count: pending.ids.length,
+        x: event.clientX,
+        y: event.clientY,
+        drop: hit ? { type: hit.type, ...(hit.name ? { name: hit.name } : {}) } : null
+      })
+    }
+    const finish = (event: PointerEvent, cancelled: boolean): void => {
+      const pending = rowDragRef.current
+      if (!pending) return
+      rowDragRef.current = null
+      if (pending.hoverEl) pending.hoverEl.classList.remove('cw-drag-over')
+      document.body.classList.remove('cw-wnotes-row-dragging')
+      if (!pending.active) return
+      if (event.cancelable) event.preventDefault()
+      const hit = cancelled ? null : resolveDrop(event.clientX, event.clientY)
+      setRowDrag(null)
+      window.setTimeout(() => {
+        suppressRowClickRef.current = false
+      }, 0)
+      if (!hit) return
+      const { workspace: ws, flash: show, trashNote: trashOne } = rowDragActionsRef.current
+      if (hit.type === 'collection' && hit.name) {
+        ws.assignCollection(pending.ids, hit.name)
+        show(`已移到分类「${hit.name}」`)
+      } else if (hit.type === 'root') {
+        ws.assignCollection(pending.ids, null)
+        show('已移出分类（移到随记库根目录）')
+      } else if (hit.type === 'trash') {
+        if (pending.ids.length === 1) {
+          trashOne(pending.ids[0])
+        } else {
+          ws.trashNotes(pending.ids)
+          show(`已将 ${pending.ids.length} 条随记移入回收站`)
+        }
+      }
+    }
+    const onUp = (event: PointerEvent): void => finish(event, false)
+    const onCancel = (event: PointerEvent): void => finish(event, true)
+    window.addEventListener('pointermove', onMove, { passive: false })
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      document.body.classList.remove('cw-wnotes-row-dragging')
+    }
+  }, [])
+
   /** 底部提示条：可撤销操作时带「撤销」按钮（Ctrl+Z 同样有效）。 */
   const renderNotice = () =>
     notice ? (
@@ -608,6 +770,22 @@ export default function QuickNotesPage({
             <span data-quicknotes-todo-summary> · 未完成 {todoSummary.pending} · 已完成 {todoSummary.done}</span>
           )}
         </span>
+        {!isTrashView && selectedIds.length > 0 && (
+          <span className="cw-wnotes-selected" data-quicknotes-selected>
+            已选 {selectedIds.length} 条
+            {selectedIds.length >= 2 && (
+              <button
+                type="button"
+                className="cw-wnotes-merge-btn"
+                data-quicknotes-merge
+                title="把勾选的随记合并为一条（原随记移入回收站，可 Ctrl+Z 撤销）"
+                onClick={mergeSelected}
+              >
+                合并所选
+              </button>
+            )}
+          </span>
+        )}
         <div className="cw-notes-new-wrap">
           <button
             type="button"
@@ -709,12 +887,21 @@ export default function QuickNotesPage({
             {filtered.map((note) => (
               <div
                 key={note.id}
-                className="cw-wnotes-row"
+                className={`cw-wnotes-row${selectedIds.includes(note.id) ? ' is-selected' : ''}${
+                  rowDrag?.note.id === note.id ? ' is-dragging' : ''
+                }`}
                 role="row"
                 tabIndex={0}
                 data-quicknote-row={note.id}
                 data-quicknote-kind={note.kind}
-                onClick={() => openNote(note.id)}
+                onPointerDown={(event) => startRowDrag(event, note)}
+                onClick={() => {
+                  if (suppressRowClickRef.current) {
+                    suppressRowClickRef.current = false
+                    return
+                  }
+                  openNote(note.id)
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault()
@@ -727,21 +914,24 @@ export default function QuickNotesPage({
                 }}
               >
                 <span className="cw-wnotes-col-title">
-                  {/* 拖拽只从把手开始：整行可点击打开，不会被轻微移动误判成拖拽而点不动 */}
+                  {!isTrashView && (
+                    <input
+                      type="checkbox"
+                      className="cw-wnotes-row-check"
+                      data-quicknote-select={note.id}
+                      aria-label={`选择随记：${note.title || (note.kind === 'todo' ? '未命名待办' : '未命名随记')}`}
+                      checked={selectedIds.includes(note.id)}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={() => toggleSelect(note.id)}
+                    />
+                  )}
+                  {/* 整行按住即可拖动（移动超过 6px 才算拖动），把手只作提示 */}
                   {!isTrashView && (
                     <span
                       className="cw-wnotes-drag-handle"
-                      draggable
-                      title="拖动到左侧分类 / 回收站"
-                      aria-label="拖动随记"
+                      title="按住拖动到左侧分类 / 随记库 / 回收站"
+                      aria-hidden="true"
                       data-quicknote-drag={note.id}
-                      onClick={(event) => event.stopPropagation()}
-                      onDragStart={(event) => {
-                        event.stopPropagation()
-                        event.dataTransfer.effectAllowed = 'move'
-                        event.dataTransfer.setData(LIBRARY_ROWS_MIME, JSON.stringify([note.id]))
-                        event.dataTransfer.setData('text/plain', note.id)
-                      }}
                     >
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
                         <circle cx="9" cy="6" r="1.5" />
@@ -848,6 +1038,30 @@ export default function QuickNotesPage({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {rowDrag && (
+        <div
+          className="cw-wnotes-drag-ghost"
+          style={{ left: rowDrag.x + 14, top: rowDrag.y + 12 }}
+          data-quicknotes-drag-ghost
+        >
+          <span aria-hidden="true">{rowDrag.note.kind === 'todo' ? '☑' : '📝'}</span>
+          <strong>
+            {rowDrag.count > 1
+              ? `${rowDrag.note.title || '未命名随记'} 等 ${rowDrag.count} 条`
+              : rowDrag.note.title || (rowDrag.note.kind === 'todo' ? '未命名待办' : '未命名随记')}
+          </strong>
+          {rowDrag.drop && (
+            <em>
+              {rowDrag.drop.type === 'trash'
+                ? '移入回收站'
+                : rowDrag.drop.type === 'root'
+                  ? '移到随记库根目录'
+                  : `移到分类「${rowDrag.drop.name}」`}
+            </em>
+          )}
         </div>
       )}
 

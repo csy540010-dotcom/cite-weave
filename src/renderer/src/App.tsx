@@ -328,6 +328,12 @@ function buildClipLibraryRecord(clip: ClipRecord): ImportRecord {
   const yearMatch = (clip.publishedAt || '').match(/(19|20)\d{2}/)
   const summaryText = clip.summary || ''
   const totalSize = clip.images.reduce((sum, image) => sum + (image.size || 0), 0)
+  // 来源标签识别：微信公众号文章自动带「公众号」标签，标签视图与筛选里可直接看到。
+  const sourceTags =
+    clipSourceOf({ link: clip.url, clipSite: clip.site, tags: clip.tags }).tone === 'wechat' &&
+    !(clip.tags ?? []).some((tag) => tag === '公众号' || tag === '微信公众号')
+      ? ['公众号']
+      : []
   return {
     id: recordId,
     name: clip.title || clip.url,
@@ -341,7 +347,7 @@ function buildClipLibraryRecord(clip: ClipRecord): ImportRecord {
     // 摘要只放 AI 生成的摘要；没有生成摘要时留空，绝不把抓取正文截一段冒充摘要。
     abstract: summaryText,
     keywords: clip.tags,
-    tags: clip.tags,
+    tags: [...(clip.tags ?? []), ...sourceTags],
     link: clip.url,
     isClip: true,
     clipSite: siteLabel,
@@ -4733,6 +4739,7 @@ function App() {
             collectionTree={activeCollectionTree}
             favorites={activeItem === 'articles' ? articleFavorites : libraryFavorites}
             rootLabel={activeItem === 'articles' ? '我的文章' : '我的文献'}
+            tagStorageKey={activeItem}
             onSelectView={(next) => updateActiveFileManagerView(() => next)}
             onCreateCollection={createCollection}
             onRenameCollection={renameCollection}
@@ -4751,6 +4758,7 @@ function App() {
             favorites={writing.favorites}
             rootLabel="我的论文"
             showRecent={false}
+            tagStorageKey="writing"
             onSelectView={(next) => writing.setView(next)}
             onCreateCollection={writing.createCollection}
             onRenameCollection={writing.renameCollection}
@@ -4770,6 +4778,7 @@ function App() {
             rootLabel="我的随记"
             showRecent={false}
             showFavorites={false}
+            tagStorageKey="quicknotes"
             onSelectView={(next) => quickNotes.setView(next)}
             onCreateCollection={quickNotes.createCollection}
             onRenameCollection={quickNotes.renameCollection}
