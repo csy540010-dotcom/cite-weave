@@ -21,7 +21,7 @@ import { latexCompiles, latexToHtml, textToLatex } from './latex.ts'
 export const LOCAL_ENGINE_VERSION = 'local-layout-v5'
 
 /** 富文本片段：普通文字 / 上标 / 下标（PDF 文本层里上下标是字号更小、基线偏移的独立项） */
-type RichPiece = { text: string; script?: 'sup' | 'sub' }
+type RichPiece = { text: string; script?: 'sup' | 'sub'; sep?: string }
 
 type PdfTextItem = {
   str?: string
@@ -194,7 +194,7 @@ function buildSegments(items: RawItem[], page: number, W: number, H: number): Se
         }
         const tail = pieces[pieces.length - 1]
         if (tail && tail.script === script) tail.text += sep + raw
-        else pieces.push({ text: raw, script })
+        else pieces.push({ text: raw, script, ...(sep ? { sep } : {}) })
         lastEnd = lastEnd === -Infinity ? it.x + it.w : Math.max(lastEnd, it.x + it.w)
         lastSize = it.size
         maxSize = Math.max(maxSize, it.size)
@@ -417,6 +417,29 @@ function joinText(prev: string, next: string): string {
   const nextChar = next[0]
   if (isCjkChar(lastChar) || isCjkChar(nextChar)) return prev + next
   return prev + ' ' + next
+}
+
+/** 富文本片段 → 带上下标标记的文字（^{上标} / _{下标}）；没有上下标时返回 null */
+function richToMarkup(pieces: RichPiece[]): string | null {
+  if (!pieces.some((piece) => piece.script)) return null
+  let out = ''
+  for (const piece of pieces) {
+    if (!piece.text) continue
+    const sep = piece.sep ?? ''
+    if (piece.script === 'sup') out += `${sep}^{${piece.text}}`
+    else if (piece.script === 'sub') out += `${sep}_{${piece.text}}`
+    else out += sep + piece.text
+  }
+  return cleanText(out) || null
+}
+
+/** 该行带上下标标记的文字；普通行返回原文 */
+function segMarkup(seg: Seg): string {
+  return (seg.rich && richToMarkup(seg.rich)) || seg.text.trim()
+}
+
+function hasScriptMarkup(text: string | undefined): boolean {
+  return Boolean(text && /\^\{|_\{/.test(text))
 }
 
 function stripListMarker(text: string): string {
@@ -827,6 +850,7 @@ function structureBlocks(
         authorsSeen = true
         authors = text
         block.role = 'authors'
+        delete block.richText
         out.push(block)
         continue
       } else {
@@ -1066,7 +1090,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
     type Draft = {
       type: ReflowBlockType
       text: string
+      richText?: string
       items: string[]
+      richItems?: string[]
       ordered: boolean
       page: number
       pageEnd: number
@@ -1102,11 +1128,15 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
     const flush = (): void => {
       if (!cur) return
       const text = cur.text.trim()
+      const richText = cur.richText?.trim()
+      const attachRich = (block: ReflowBlock): void => {
+        if (cur && cur.type !== 'formula' && richText && richText !== text) block.richText = richText
+      }
       if (cur.type === 'list') {
         if (cur.items.length) {
           seq += 1
           const listId = `b${seq}`
-          blocks.push({
+          const listBlock: ReflowBlock = {
             id: listId,
             type: 'list',
             text: cur.items.join('\n'),
@@ -1114,7 +1144,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
             ordered: cur.ordered,
             page: cur.page,
             pageEnd: cur.pageEnd
-          })
+          }
+          attachRich(listBlock)
+          blocks.push(listBlock)
           recordGeo(listId, cur.page, cur.lastSeg ? [cur.lastSeg] : [])
         }
       } else if (text) {
@@ -1143,6 +1175,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           formulaDrafts.set(block.id, { page: cur.page, segs })
           recordGeo(block.id, cur.page, segs)
         } else {
+          attachRich(block)
           recordGeo(block.id, cur.page, cur.lastSeg ? [cur.lastSeg] : [])
         }
         blocks.push(block)
@@ -1171,6 +1204,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
         }
         const text = seg.text.trim()
         if (!text) continue
+        const markup = segMarkup(seg)
         // 丢掉单独的脚注符号 / 标点碎片
         if (text.length <= 2 && /^[\s*∗†‡§¶,.;:!?'"“”‘’()\[\]{}<>|\\/–—-]+$/.test(text)) continue
         const kind = classifyLine(seg, bodySize, seg.page)
@@ -1192,6 +1226,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
             seg.size >= bodySize * 1.14
           ) {
             cur.text = joinText(cur.text, text)
+            if (cur.richText !== undefined || hasScriptMarkup(markup)) {
+              cur.richText = joinText(cur.richText ?? '', markup)
+            }
             cur.pageEnd = seg.page
             cur.lastSeg = seg
             if (kind.isTitle) titleText = joinText(titleText, text)
@@ -1201,6 +1238,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           cur = {
             type: 'heading',
             text,
+            ...(hasScriptMarkup(markup) ? { richText: markup } : {}),
             items: [],
             ordered: false,
             page: seg.page,
@@ -1217,6 +1255,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
         if (kind.type === 'caption') {
           if (cur && cur.type === 'caption' && seg.page - cur.pageEnd <= 1) {
             cur.text = joinText(cur.text, text)
+            if (cur.richText !== undefined || hasScriptMarkup(markup)) {
+              cur.richText = joinText(cur.richText ?? '', markup)
+            }
             cur.pageEnd = seg.page
             cur.lastSeg = seg
             continue
@@ -1225,6 +1266,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           cur = {
             type: 'caption',
             text,
+            ...(hasScriptMarkup(markup) ? { richText: markup } : {}),
             items: [],
             ordered: false,
             page: seg.page,
@@ -1258,9 +1300,17 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
 
         if (kind.type === 'list') {
           const ordered = /^\(?\d{1,2}[.)]/.test(text)
+          const plainItem = stripListMarker(text)
+          const richItem = hasScriptMarkup(markup) ? stripListMarker(markup) : ''
           if (cur && cur.type === 'list' && cur.pageEnd === seg.page && cur.ordered === ordered) {
-            cur.items.push(stripListMarker(text))
+            cur.items.push(plainItem)
             cur.text = cur.items.join('\n')
+            if (cur.richItems !== undefined || richItem) {
+              const list = cur.richItems ?? cur.items.slice(0, -1)
+              list.push(richItem || plainItem)
+              cur.richItems = list
+              cur.richText = list.join('\n')
+            }
             cur.pageEnd = seg.page
             cur.lastSeg = seg
             continue
@@ -1268,8 +1318,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           flush()
           cur = {
             type: 'list',
-            text: stripListMarker(text),
-            items: [stripListMarker(text)],
+            text: plainItem,
+            ...(richItem ? { richText: richItem, richItems: [richItem] } : {}),
+            items: [plainItem],
             ordered,
             page: seg.page,
             pageEnd: seg.page,
@@ -1309,6 +1360,9 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
           }
           if (canJoin) {
             cur.text = joinText(cur.text, text)
+            if (cur.richText !== undefined || hasScriptMarkup(markup)) {
+              cur.richText = joinText(cur.richText ?? '', markup)
+            }
             cur.pageEnd = seg.page
             cur.lastSeg = seg
             cur.maxRight = Math.max(cur.maxRight ?? 0, seg.x1)
@@ -1320,6 +1374,7 @@ export async function reflowPdf(options: ReflowEngineOptions): Promise<ReflowRes
         cur = {
           type: 'paragraph',
           text,
+          ...(hasScriptMarkup(markup) ? { richText: markup } : {}),
           items: [],
           ordered: false,
           page: seg.page,

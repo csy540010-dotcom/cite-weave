@@ -783,6 +783,8 @@ declare global {
         registered: boolean
         message?: string
       }>
+      quickNoteOpenLink: (href: string) => Promise<{ ok: boolean }>
+      onAppOpenLink: (callback: (href: string) => void) => () => void
 
       // 引用宏助手（官方可选插件，只读检测 Word / WPS 里的宏）
       citationMacroStatus: () => Promise<CitationMacroStatus>

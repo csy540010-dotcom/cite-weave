@@ -279,7 +279,7 @@ export function updateQuickNote(
   const next: QuickNote = {
     ...current,
     kind: nextKind,
-    ...(patch.title !== undefined ? { title: String(patch.title).trim().slice(0, 200) } : {}),
+    ...(patch.title !== undefined ? { title: String(patch.title).slice(0, 200) } : {}),
     ...(patch.content !== undefined ? { content: String(patch.content).slice(0, 200_000) } : {}),
     ...(patch.todoItems !== undefined ? { todoItems: sanitizeTodoItems(patch.todoItems) } : {}),
     ...(patch.tags !== undefined ? { tags: sanitizeTags(patch.tags) } : {}),
@@ -293,7 +293,8 @@ export function updateQuickNote(
   } else {
     next.content = ''
   }
-  if (!next.title.trim()) {
+  // 标题由用户输入时保持原样（不 trim、不自动派生），否则输入空格或清空重输时会被覆盖。
+  if (patch.title === undefined && !next.title.trim()) {
     next.title = nextKind === 'todo' ? deriveTodoTitle(next.todoItems) : deriveTitle(next.content)
   }
   if (patch.trashedAt !== undefined) {
@@ -333,6 +334,32 @@ export function patchQuickTodoItem(
 export function deleteQuickNote(id: string): void {
   writeStore(loadQuickNotes().filter((note) => note.id !== id))
   notify()
+}
+
+/** 恢复一条被彻底删除的随记（撤销「彻底删除」用）：按原 id / 时间戳写回。 */
+export function restoreQuickNote(note: QuickNote): void {
+  const existing = loadQuickNotes().filter((item) => item.id !== note.id)
+  writeStore([note, ...existing])
+  notify()
+}
+
+/** 收集全部随记里出现过的标签（供「点选添加标签」使用），按使用次数降序。 */
+export function collectQuickNoteTags(notes: QuickNote[]): string[] {
+  const counts = new Map<string, { name: string; count: number }>()
+  for (const note of notes) {
+    if (note.trashedAt) continue
+    for (const raw of note.tags ?? []) {
+      const name = String(raw ?? '').trim()
+      if (!name) continue
+      const key = name.toLowerCase()
+      const existing = counts.get(key)
+      if (existing) existing.count += 1
+      else counts.set(key, { name, count: 1 })
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+    .map((item) => item.name)
 }
 
 /** 订阅随记变更：本窗口自定义事件 + 其它窗口写入触发的 storage 事件。 */

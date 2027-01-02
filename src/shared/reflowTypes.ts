@@ -54,6 +54,8 @@ export interface ReflowBlock {
   /** 列表项（type = list 时使用） */
   items?: string[]
   ordered?: boolean
+  /** 正文富文本：含上下标标记（^{上标} / _{下标}），展示时优先于纯文本 text */
+  richText?: string
   /** 公式的 LaTeX 源码（type = formula） */
   latex?: string
   /** 由 KaTeX 预渲染的 HTML，配合中继提供的 katex.min.css 展示 */

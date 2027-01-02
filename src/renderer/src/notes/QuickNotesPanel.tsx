@@ -1,15 +1,17 @@
 /**
  * 阅读器左侧栏「随记」面板（文献库 / 文章库内页，位于术语集下方）：
- * - 快速记录：输入内容直接保存为当前文献 / 文章的随记（没有打开文档上下文时保存到随记库）；
+ * - 快速记录：支持文本随记 / 待办清单两种类型，直接保存到当前文献 / 文章（没有打开文档上下文时保存到随记库）；
  * - 也可点「浮窗」唤出全局随记浮窗，自由选择保存位置；
  * - 列出当前文档的随记与最近随记，可置顶 / 删除（进回收站）。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { QuickNoteContext } from '../../../shared/quickNoteTypes'
 import Markdown from '../ai/markdown'
+import QuickTodoEditor from './QuickTodoEditor'
 import {
   createQuickNote,
   loadQuickNotes,
+  makeTodoItem,
   quickNoteTargetLabel,
   subscribeQuickNotes,
   todoStats,
@@ -34,7 +36,11 @@ function formatTime(value: number): string {
 
 export default function QuickNotesPanel({ target, page, selectedText }: Props) {
   const [notes, setNotes] = useState<QuickNote[]>(() => loadQuickNotes())
+  const [kind, setKind] = useState<'text' | 'todo'>('text')
   const [draft, setDraft] = useState('')
+  const [todoItems, setTodoItems] = useState<QuickTodoItem[]>([])
+  const [todoAdd, setTodoAdd] = useState('')
+  const todoAddRef = useRef<HTMLInputElement | null>(null)
   const [notice, setNotice] = useState('')
 
   useEffect(() => subscribeQuickNotes(() => setNotes(loadQuickNotes())), [])
@@ -60,10 +66,29 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
     return [...mine, ...others]
   }, [notes, activeTarget])
 
+  const flashNotice = (text: string): void => {
+    setNotice(text)
+    window.setTimeout(() => setNotice(''), 2000)
+  }
+
   const saveDraft = (): void => {
+    if (kind === 'todo') {
+      const items = todoItems
+        .map((item) => ({ ...item, text: item.text.trim() }))
+        .filter((item) => item.text.length > 0)
+      if (items.length === 0) {
+        setNotice('先添加一条待办')
+        return
+      }
+      createQuickNote({ kind: 'todo', todoItems: items, target: activeTarget, tags: [] })
+      setTodoItems([])
+      setTodoAdd('')
+      flashNotice('待办已保存')
+      return
+    }
     const content = draft.trim()
     if (!content) {
-      setNotice('先写点什么再保存')
+      setNotice('先写点什么')
       return
     }
     const saved = createQuickNote({
@@ -72,8 +97,15 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
       tags: []
     })
     setDraft('')
-    setNotice(`已保存到 ${quickNoteTargetLabel(saved.target)}`)
-    window.setTimeout(() => setNotice(''), 2000)
+    flashNotice(`已保存到 ${quickNoteTargetLabel(saved.target)}`)
+  }
+
+  const addTodoDraft = (): void => {
+    const text = todoAdd.trim()
+    if (!text) return
+    setTodoItems((prev) => [...prev, makeTodoItem(text)])
+    setTodoAdd('')
+    window.setTimeout(() => todoAddRef.current?.focus(), 0)
   }
 
   const openPopup = (): void => {
@@ -116,40 +148,74 @@ export default function QuickNotesPanel({ target, page, selectedText }: Props) {
         </button>
       </div>
       <div className="cw-quicknote-compose">
-        <textarea
-          value={draft}
-          placeholder={
-            activeTarget.kind === 'standalone'
-              ? '随手记一句…（Ctrl+Enter 保存到随记库）'
-              : `记到「${activeTarget.title || '当前文档'}」…（Ctrl+Enter 保存）`
-          }
-          aria-label="新建随记"
-          data-quicknote-input
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault()
-              saveDraft()
-            }
-          }}
-        />
+        <div className="cw-quicknote-kind" role="tablist" aria-label="记录类型">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kind === 'text'}
+            className={`cw-quicknote-kind-btn ${kind === 'text' ? 'is-active' : ''}`}
+            data-quicknote-kind-text
+            onClick={() => setKind('text')}
+          >
+            文本
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kind === 'todo'}
+            className={`cw-quicknote-kind-btn ${kind === 'todo' ? 'is-active' : ''}`}
+            data-quicknote-kind-todo
+            onClick={() => {
+              setKind('todo')
+              window.setTimeout(() => todoAddRef.current?.focus(), 0)
+            }}
+          >
+            待办
+          </button>
+        </div>
+        {kind === 'text' ? (
+          <textarea
+            value={draft}
+            placeholder="写点什么…"
+            aria-label="新建随记"
+            data-quicknote-input
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault()
+                saveDraft()
+              }
+            }}
+          />
+        ) : (
+          <QuickTodoEditor
+            items={todoItems}
+            onChange={setTodoItems}
+            addValue={todoAdd}
+            onAddValueChange={setTodoAdd}
+            onAdd={addTodoDraft}
+            addInputRef={todoAddRef}
+            scope="popup"
+            className="cw-todo--panel"
+          />
+        )}
         <div className="cw-quicknote-compose-foot">
-          <span className="cw-quicknote-compose-hint">{notice || '随记会同步到「知识整理 · 随记」'}</span>
+          <span className="cw-quicknote-compose-hint">
+            {notice || (kind === 'todo' ? '回车添加待办' : 'Ctrl+Enter 保存')}
+          </span>
           <button
             type="button"
             className="cw-quicknote-save-btn"
             data-quicknote-save-inline
             onClick={saveDraft}
           >
-            保存
+            {kind === 'todo' ? '保存待办' : '保存'}
           </button>
         </div>
       </div>
       <div className="cw-quicknote-list">
         {visible.length === 0 ? (
-          <p className="cw-quicknote-empty">
-            还没有随记。写一条，或按 Ctrl+Alt+N 在软件外也能随时记下。
-          </p>
+          <p className="cw-quicknote-empty">还没有随记</p>
         ) : (
           visible.map((note) => {
             const mine = isDocNote(note)

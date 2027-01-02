@@ -24,6 +24,8 @@ type Props = {
   onReorderCollection?: (dragged: string, target: string, mode: 'before' | 'after' | 'child') => void
   /** 文献行拖到分类项上：ids 为被拖的一条或多条文献。 */
   onDropRecords?: (ids: string[], name: string) => void
+  /** 文献行拖到根节点（我的文库 / 我的随记）上：移出分类。 */
+  onDropRecordsRoot?: (ids: string[]) => void
   /** 文献行拖到回收站上：传入自定义 MIME 拖拽的 ids。 */
   onDropTrash?: (ids: string[]) => void
   /** 该库的收藏表（id -> 是否收藏），收藏视图按它筛选与计数。 */
@@ -97,6 +99,7 @@ export default function FileManagerSidebar({
   onDeleteCollection,
   onReorderCollection,
   onDropRecords,
+  onDropRecordsRoot,
   onDropTrash,
   favorites = {},
   rootLabel = '我的文献',
@@ -117,6 +120,7 @@ export default function FileManagerSidebar({
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [dropMode, setDropMode] = useState<'before' | 'after' | 'child'>('child')
   const [trashOver, setTrashOver] = useState(false)
+  const [rootOver, setRootOver] = useState(false)
   const [draggingCollection, setDraggingCollection] = useState<string | null>(null)
   const tree = collectionTree ?? {}
 
@@ -232,7 +236,35 @@ export default function FileManagerSidebar({
         {sideMode === 'folders' ? (
         <>
         <div className="fm-root">
-          <div className={`fm-root-row ${view.kind === 'all' ? 'active' : ''}`}>
+          <div
+            className={`fm-root-row ${view.kind === 'all' ? 'active' : ''} ${rootOver ? 'is-drop' : ''}`}
+            onDragOver={
+              onDropRecordsRoot
+                ? (event) => {
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'move'
+                    if (!rootOver) setRootOver(true)
+                  }
+                : undefined
+            }
+            onDragLeave={
+              onDropRecordsRoot
+                ? (event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRootOver(false)
+                  }
+                : undefined
+            }
+            onDrop={
+              onDropRecordsRoot
+                ? (event) => {
+                    event.preventDefault()
+                    setRootOver(false)
+                    const ids = readDragIds(event)
+                    if (ids.length > 0) onDropRecordsRoot(ids)
+                  }
+                : undefined
+            }
+          >
             <button
               type="button"
               className="fm-caret-button"
@@ -303,7 +335,8 @@ export default function FileManagerSidebar({
                       return
                     }
                     event.preventDefault()
-                    event.dataTransfer.dropEffect = 'link'
+                    // 与被拖行声明的 effectAllowed（move / copyMove）保持一致，否则 drop 会被浏览器拒绝。
+                    event.dataTransfer.dropEffect = 'move'
                     if (dropTarget !== name) setDropTarget(name)
                   }}
                   onDragLeave={(event) => {

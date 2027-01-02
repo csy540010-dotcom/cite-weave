@@ -3031,12 +3031,7 @@ export default function ClipEditorFullscreen({
     }
     promptLines.push(askText)
     const prompt = promptLines.join('\n')
-    // 与右侧 AI 栏联动：未在 AI 工具时切到 AI 并展开侧栏，让同一条问答在侧栏也能看到
-    if (rightTool !== 'ai' || !rightOpen) {
-      setRightTool('ai')
-      setRightOpen(true)
-      setRightWidth((value) => Math.max(value, 460))
-    }
+    // 浮框提问只在原地展开答案，不自动切换 / 展开右侧 AI 侧栏；侧栏常驻隐藏的 AI 面板负责承接问答
     const requestId = requestQuickAsk({
       scope: record.id,
       text: prompt,
@@ -4304,20 +4299,21 @@ export default function ClipEditorFullscreen({
             onMouseDown={(event) => event.stopPropagation()}
           >
             {rightOpen && (
-              <>
-                <div
-                  className="detail-resizer"
-                  role="separator"
-                  aria-orientation="vertical"
-                  title="拖动调整侧栏宽度"
-                  onPointerDown={(event) => {
-                    event.preventDefault()
-                    resizingRef.current = 'right'
-                    resizeDraftRef.current = { right: rightWidth }
-                    shellRef.current?.classList.add('is-resizing')
-                    rightResizeRef.current = { x: event.clientX, width: rightWidth }
-                  }}
-                />
+              <div
+                className="detail-resizer"
+                role="separator"
+                aria-orientation="vertical"
+                title="拖动调整侧栏宽度"
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  resizingRef.current = 'right'
+                  resizeDraftRef.current = { right: rightWidth }
+                  shellRef.current?.classList.add('is-resizing')
+                  rightResizeRef.current = { x: event.clientX, width: rightWidth }
+                }}
+              />
+            )}
+            {rightOpen && rightTool !== 'ai' && (
                 <div className="cw-reader-detail-slot" ref={detailSlotRef} style={{ width: rightWidth }}>
                   {rightTool === 'info' && (
                     <div className="cw-reader-info-panel cw-clip-info-panel">
@@ -4375,55 +4371,6 @@ export default function ClipEditorFullscreen({
                       />
                     </div>
                   )}
-                  {rightTool === 'ai' && (
-                    <div className="cw-reader-tool-panel cw-clip-ai-panel">
-                      <AiAssistantPanel
-                        paper={{
-                          recordId: record.id,
-                          kind: 'article',
-                          title: pageTitle || record.name,
-                          authors: (record.clipAuthor ?? '').trim()
-                            ? [(record.clipAuthor ?? '').trim()]
-                            : undefined,
-                          year: /^\s*(\d{4})/.exec(record.clipPublishedAt ?? '')?.[1],
-                          venue: sourceLabel || record.clipSite || undefined
-                        }}
-                        docKey={clipDocKey}
-                        currentPage={1}
-                        getPageTexts={async () => [originalText || displaySummary]}
-                        tabs={[{ key: tabKey, title: pageTitle || '文章' }]}
-                        activeTabKey={tabKey}
-                        selectionText={selectedText}
-                        onClearSelection={() => {
-                          setSelectedText('')
-                          window.getSelection()?.removeAllRanges()
-                        }}
-                        onJumpToPage={() => undefined}
-                        onOpenSettings={onOpenSettings}
-                        onOpenInBrowser={openLink}
-                        onSaveAnnotation={(text, preferredPage) => {
-                          // 与 PDF 阅读器一致：AI 回答原样写入一条 AI 批注（kind=text + source=ai），
-                          // 只在左侧「批注」区展示，不落到纸页上。
-                          const content = text.replace(/\r\n?/g, '\n').trim()
-                          if (!content) return { ok: false, message: '回答内容为空，无法写入注释。' }
-                          const page = Math.max(1, Math.floor(Number(preferredPage) || 1))
-                          const annotation = makeReaderAnnotation({
-                            page,
-                            kind: 'text',
-                            color: '#2ea8e5',
-                            source: 'ai',
-                            text: content
-                          })
-                          setAnnotations(addReaderAnnotation(clipDocKey, annotation))
-                          setActiveAnnotationId(annotation.id)
-                          return {
-                            ok: true,
-                            message: `已写入第 ${page} 页批注，可在左侧「批注」区查看`
-                          }
-                        }}
-                      />
-                    </div>
-                  )}
                   {rightTool === 'launcher' && showLauncher && (
                     <div className="cw-reader-tool-panel cw-clip-browser-panel">
                       <DesktopLauncherPanel onOpenPlugins={onOpenPlugins} />
@@ -4440,8 +4387,64 @@ export default function ClipEditorFullscreen({
                     </div>
                   )}
                 </div>
-              </>
             )}
+            {/* AI 面板常驻挂载：划词「问 AI」浮框由它承接；未展开 AI 侧栏时仅隐藏不卸载 */}
+            <div
+              className="cw-reader-detail-slot cw-clip-ai-slot"
+              style={{
+                width: rightWidth,
+                display: rightOpen && rightTool === 'ai' ? undefined : 'none'
+              }}
+            >
+                  <div className="cw-reader-tool-panel cw-clip-ai-panel">
+                    <AiAssistantPanel
+                      paper={{
+                        recordId: record.id,
+                        kind: 'article',
+                        title: pageTitle || record.name,
+                        authors: (record.clipAuthor ?? '').trim()
+                          ? [(record.clipAuthor ?? '').trim()]
+                          : undefined,
+                        year: /^\s*(\d{4})/.exec(record.clipPublishedAt ?? '')?.[1],
+                        venue: sourceLabel || record.clipSite || undefined
+                      }}
+                      docKey={clipDocKey}
+                      currentPage={1}
+                      getPageTexts={async () => [originalText || displaySummary]}
+                      tabs={[{ key: tabKey, title: pageTitle || '文章' }]}
+                      activeTabKey={tabKey}
+                      selectionText={selectedText}
+                      onClearSelection={() => {
+                        setSelectedText('')
+                        window.getSelection()?.removeAllRanges()
+                      }}
+                      onJumpToPage={() => undefined}
+                      onOpenSettings={onOpenSettings}
+                      onOpenInBrowser={openLink}
+                      onSaveAnnotation={(text, preferredPage) => {
+                        // 与 PDF 阅读器一致：AI 回答原样写入一条 AI 批注（kind=text + source=ai），
+                        // 只在左侧「批注」区展示，不落到纸页上。
+                        const content = text.replace(/\r\n?/g, '\n').trim()
+                        if (!content) return { ok: false, message: '回答内容为空，无法写入注释。' }
+                        const page = Math.max(1, Math.floor(Number(preferredPage) || 1))
+                        const annotation = makeReaderAnnotation({
+                          page,
+                          kind: 'text',
+                          color: '#2ea8e5',
+                          source: 'ai',
+                          text: content
+                        })
+                        setAnnotations(addReaderAnnotation(clipDocKey, annotation))
+                        setActiveAnnotationId(annotation.id)
+                        return {
+                          ok: true,
+                          message: `已写入第 ${page} 页批注，可在左侧「批注」区查看`
+                        }
+                      }}
+                    />
+                  </div>
+
+            </div>
             <RightToolRail
               mode={
                 rightOpen

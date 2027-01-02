@@ -1070,6 +1070,16 @@ const api = {
   },
   quickNoteHotkeyStatus: (): Promise<{ accelerator: string; registered: boolean; message?: string }> =>
     ipcRenderer.invoke('quick-note:hotkey-status'),
+  quickNoteOpenLink: (href: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('quick-note:open-link', href),
+  /** 主窗口监听：来自浮窗 / 其它窗口转发的文献库链接 citeweave://library|article/<id>。 */
+  onAppOpenLink: (callback: (href: string) => void): (() => void) => {
+    const listener = (_event: unknown, href: string): void => callback(href)
+    ipcRenderer.on('app:open-link', listener)
+    return () => {
+      ipcRenderer.removeListener('app:open-link', listener)
+    }
+  },
 
   // ===== 引用宏助手（官方可选插件，只读检测 Word / WPS 里的宏） =====
   citationMacroStatus: (): Promise<CitationMacroStatus> =>

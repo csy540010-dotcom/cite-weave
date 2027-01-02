@@ -227,4 +227,17 @@ export function registerQuickNoteHandlers(): void {
     return { ok: true }
   })
   ipcMain.handle('quick-note:hotkey-status', () => getQuickNoteHotkeyStatus())
+  // 浮窗里点击文献库链接：转到主窗口定位对应文献 / 文章。
+  ipcMain.handle('quick-note:open-link', (_event, rawHref: unknown) => {
+    const href = String(rawHref || '').trim()
+    if (!/^citeweave:\/\/(?:library|article)\/[A-Za-z0-9_.:-]{1,120}$/.test(href)) return { ok: false }
+    const targets = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed() && win !== quickNoteWindow)
+    const target = targets.find((win) => win.isVisible()) ?? targets[0]
+    if (!target) return { ok: false }
+    target.webContents.send('app:open-link', href)
+    if (target.isMinimized()) target.restore()
+    target.show()
+    target.focus()
+    return { ok: true }
+  })
 }

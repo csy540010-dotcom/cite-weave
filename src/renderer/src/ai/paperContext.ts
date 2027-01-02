@@ -1,7 +1,9 @@
 /**
- * AI助手论文上下文：把 PDF 按页文本按预算裁剪成提示词上下文。
- * 长论文按提问关键词（英文词 + 中文双字）给页打分，优先选相关页，
- * 并保留首页/次页；仍有预算时按等间隔补齐，尽量覆盖全文。
+ * AI助手论文上下文：把 PDF 按页文本按预算裁剪成提示词上下文（省额度 + 可缓存）。
+ *
+ * 省额度关键：系统提示词的「稳定主体」完全不依赖用户提问（固定顺序摘录 + 等间隔补齐），
+ * 同一篇论文连续提问时这段前缀逐字节不变，模型端自动前缀缓存（OpenAI / DeepSeek / Codex）可命中；
+ * 与提问相关的补充页只作为「可变尾部」追加在稳定主体之后，且不重复稳定主体里已有的页。
  */
 
 import { AI_CONTEXT_BUDGETS, AI_EXTRA_CONTEXT_BUDGETS } from '../../../shared/aiTypes'
@@ -39,6 +41,30 @@ export const EXTRA_CONTEXT_BUDGET = AI_EXTRA_CONTEXT_BUDGETS.standard
 /** 单次请求随系统提示词附带的论文正文字符上限（标准档；实际预算由 AI 面板「上下文档位」决定）。 */
 export const PAPER_CONTEXT_BUDGET = AI_CONTEXT_BUDGETS.standard
 
+/**
+ * 可变尾部「本问题相关补充页」的最大字符预算。
+ * 稳定主体已占用主要预算，尾部只做少量补充，避免把随提问变化的文本插到稳定前缀中间。
+ */
+export const VARIABLE_PAGE_BUDGET = 2000
+
+/** 可变尾部块的开头说明（导出便于单测断言尾部位置）。 */
+export const SUPPLEMENT_BLOCK_HEAD =
+  '【本问题可能相关的补充页】（以下页面不在上方正文摘录中，按与当前提问的相关度挑选，不是全文；页号从 1 开始）'
+
+/**
+ * 把文档正文总预算拆成「稳定主体 + 可变尾部」：
+ * 尾部最多占 1/4 且不超过 VARIABLE_PAGE_BUDGET，其余留给与提问无关的稳定主体。
+ */
+export function splitContextBudget(budget: number): {
+  stableBudget: number
+  variableBudget: number
+} {
+  if (!Number.isFinite(budget) || budget <= 0) return { stableBudget: 0, variableBudget: 0 }
+  const total = Math.floor(budget)
+  const variableBudget = Math.min(VARIABLE_PAGE_BUDGET, Math.floor(total / 4))
+  return { stableBudget: total - variableBudget, variableBudget }
+}
+
 function normalizePages(pages: string[]): string[] {
   return pages.map((page) => (typeof page === 'string' ? page.replace(/\r\n/g, '\n').trim() : ''))
 }
@@ -56,6 +82,11 @@ function tokenizeQuery(query: string): string[] {
   return [...tokens]
 }
 
+/**
+ * 按预算选页。
+ * - query 为空串时结果与提问无关（首页 + 次页 + 等间隔补齐），同一输入的输出完全确定 —— 用作稳定主体；
+ * - query 非空时按关键词给页打分优先选相关页（保留旧行为）。
+ */
 export function selectContextPages(
   pages: string[],
   query: string,
@@ -72,7 +103,7 @@ export function selectContextPages(
 
   const chosen = new Map<number, string>()
   let used = 0
-  const addPage = (index: number) => {
+  const addPage = (index: number): void => {
     if (chosen.has(index) || used >= budget) return
     const raw = normalized[index]
     if (!raw) return
@@ -127,11 +158,59 @@ export function selectContextPages(
     .map(([index, text]) => ({ page: index + 1, text }))
 }
 
-function buildExtraBlock(extra: AiExtraContext, query: string, budget: number): string {
+/**
+ * 只挑「与提问相关、且不在稳定主体里」的页（可变尾部用）：
+ * 按关键词命中数降序、页号升序，受 budget 限制；结果按页号升序返回，保证同一输入输出确定。
+ */
+export function selectRelatedPages(
+  pages: string[],
+  query: string,
+  budget: number,
+  excludePages: Iterable<number> = []
+): ContextPage[] {
+  const normalized = normalizePages(pages)
+  if (normalized.length === 0 || budget <= 0) return []
+  const tokens = tokenizeQuery(query)
+  if (tokens.length === 0) return []
+  const excluded = new Set<number>(excludePages)
+
+  const scores: Array<[number, number]> = []
+  normalized.forEach((text, index) => {
+    const page = index + 1
+    if (!text || excluded.has(page)) return
+    const lower = text.toLowerCase()
+    let score = 0
+    for (const token of tokens) {
+      if (lower.includes(token)) score += 1
+    }
+    if (score > 0) scores.push([page, score])
+  })
+  scores.sort((a, b) => b[1] - a[1] || a[0] - b[0])
+
+  const picked: ContextPage[] = []
+  let used = 0
+  for (const [page] of scores) {
+    const remaining = budget - used
+    if (remaining < 80) break
+    const raw = normalized[page - 1]
+    if (!raw) continue
+    const text = raw.length > remaining ? `${raw.slice(0, Math.max(0, remaining - 1))}…` : raw
+    if (!text) continue
+    picked.push({ page, text })
+    used += text.length + 16
+  }
+  return picked.sort((a, b) => a.page - b.page)
+}
+
+function formatPages(entries: ContextPage[]): string {
+  return entries.map((entry) => `[第 ${entry.page} 页]\n${entry.text}`).join('\n\n')
+}
+
+export function buildExtraBlock(extra: AiExtraContext, query: string, budget: number): string {
   let body = ''
   if (extra.pages && extra.pages.length > 0) {
     const selected = selectContextPages(extra.pages, query, budget)
-    body = selected.map((entry) => `[第 ${entry.page} 页]\n${entry.text}`).join('\n\n')
+    body = formatPages(selected)
   } else if (extra.text && extra.text.trim()) {
     const value = extra.text.trim()
     body = value.length > budget ? `${value.slice(0, Math.max(0, budget - 1))}…` : value
@@ -142,7 +221,17 @@ function buildExtraBlock(extra: AiExtraContext, query: string, budget: number): 
   return `${head}${pageNote}\n${body}`
 }
 
-/** 组装当前文献的元信息与正文块（阅读器与工作区共用）。 */
+export type PaperReference = {
+  metaLines: string[]
+  /** 稳定正文块：只依赖论文本身（页文本 / MinerU Markdown）与档位预算，与 query 无关。 */
+  contextBlock: string
+  /** 可变尾部：与本次提问相关的补充页（不在稳定正文里的页）；无则为空串。 */
+  supplementBlock: string
+  hasPages: boolean
+  hasContent: boolean
+}
+
+/** 组装当前文献的元信息与正文块（阅读器与工作区共用）：稳定主体 + 可变尾部两段式。 */
 export function buildPaperReference(args: {
   paper: AiPaperInfo
   pages: string[]
@@ -150,7 +239,7 @@ export function buildPaperReference(args: {
   mineruMarkdown?: string
   query: string
   budget?: number
-}): { metaLines: string[]; contextBlock: string; hasPages: boolean; hasContent: boolean } {
+}): PaperReference {
   const { paper, pages, mineruMarkdown, query, budget = PAPER_CONTEXT_BUDGET } = args
   const meta: string[] = []
   if (paper.title) meta.push(`标题：${paper.title}`)
@@ -163,30 +252,58 @@ export function buildPaperReference(args: {
   if (paper.doi) meta.push(`DOI：${paper.doi}`)
   if (paper.abstract) meta.push(`摘要：${paper.abstract.trim()}`)
 
+  const { stableBudget, variableBudget } = splitContextBudget(budget)
+  // 文章 / MinerU Markdown 只有稳定正文、没有可变尾部，直接用满整份预算
+  const fullBudget = Number.isFinite(budget) && budget > 0 ? Math.floor(budget) : 0
   const hasPages = pages.some((text) => text && text.trim())
   let contextBlock = ''
+  let supplementBlock = ''
   if (hasPages && paper.kind === 'article') {
     const joined = pages
       .map((text) => (text || '').trim())
       .filter(Boolean)
       .join('\n\n')
-    const clipped = joined.length > budget ? `${joined.slice(0, Math.max(0, budget - 1))}…` : joined
-    contextBlock = `\n\n【文章正文】\n${clipped}`
+    const clipped =
+      fullBudget <= 0
+        ? ''
+        : joined.length > fullBudget
+          ? `${joined.slice(0, Math.max(0, fullBudget - 1))}…`
+          : joined
+    if (clipped) contextBlock = `\n\n【文章正文】\n${clipped}`
   } else if (hasPages) {
-    const contextPages = selectContextPages(pages, query, budget)
-    contextBlock = `\n\n【论文正文】（按 PDF 页顺序摘录，页号从 1 开始；省略号表示该页被截断或未摘录）\n${contextPages
-      .map((entry) => `[第 ${entry.page} 页]\n${entry.text}`)
-      .join('\n\n')}`
+    // 稳定主体：固定选页（首页 + 次页 + 等间隔补齐），与提问无关
+    const stablePages = selectContextPages(pages, '', stableBudget)
+    if (stablePages.length > 0) {
+      contextBlock = `\n\n【论文正文】（按 PDF 页顺序摘录，页号从 1 开始；省略号表示该页被截断或未摘录）\n${formatPages(stablePages)}`
+      // 可变尾部：本问题相关、且不在稳定正文里的补充页，附在稳定正文之后
+      if (variableBudget > 0 && (query || '').trim()) {
+        const related = selectRelatedPages(
+          pages,
+          query,
+          variableBudget,
+          stablePages.map((entry) => entry.page)
+        )
+        if (related.length > 0) {
+          supplementBlock = `${SUPPLEMENT_BLOCK_HEAD}\n${formatPages(related)}`
+        }
+      }
+    }
   } else if (mineruMarkdown && mineruMarkdown.trim()) {
     const markdown = mineruMarkdown.trim()
-    const clipped = markdown.length > budget ? `${markdown.slice(0, budget - 1)}…` : markdown
-    contextBlock = `\n\n【论文正文（MinerU 解析 Markdown，未分页）】\n${clipped}`
+    const clipped =
+      fullBudget <= 0
+        ? ''
+        : markdown.length > fullBudget
+          ? `${markdown.slice(0, Math.max(0, fullBudget - 1))}…`
+          : markdown
+    if (clipped) contextBlock = `\n\n【论文正文（MinerU 解析 Markdown，未分页）】\n${clipped}`
   }
   return {
     metaLines: meta,
     contextBlock,
+    supplementBlock,
     hasPages,
-    hasContent: Boolean(contextBlock)
+    hasContent: Boolean(contextBlock || supplementBlock)
   }
 }
 
@@ -211,7 +328,11 @@ export function buildPaperSystemPrompt(args: {
     budget = PAPER_CONTEXT_BUDGET,
     extraBudget = EXTRA_CONTEXT_BUDGET
   } = args
-  const { metaLines: meta, contextBlock } = buildPaperReference({
+  const {
+    metaLines: meta,
+    contextBlock,
+    supplementBlock
+  } = buildPaperReference({
     paper,
     pages,
     ...(mineruMarkdown ? { mineruMarkdown } : {}),
@@ -229,7 +350,7 @@ export function buildPaperSystemPrompt(args: {
   }
   const extrasBlock =
     extraBlocks.length > 0
-      ? `\n\n【对比文献与附加文件】（以下为额外上下文，不是当前论文正文）\n${extraBlocks.join('\n\n')}`
+      ? `【对比文献与附加文件】（以下为额外上下文，不是当前论文正文）\n${extraBlocks.join('\n\n')}`
       : ''
 
   const rules = [
@@ -247,9 +368,16 @@ export function buildPaperSystemPrompt(args: {
     )
   }
 
-  return [
+  // 稳定前缀：规则 + 【当前论文】元信息 + 稳定正文（与 query 无关，连续提问可命中前缀缓存）
+  const stablePrompt = [
     ...rules,
     '',
-    `【当前论文】\n${meta.length > 0 ? meta.join('\n') : '（无元信息）'}${contextBlock}${extrasBlock}`
+    `【当前论文】\n${meta.length > 0 ? meta.join('\n') : '（无元信息）'}${contextBlock}`
   ].join('\n')
+
+  // 可变尾部：本问题相关补充页 → 附加对比文献 / 文件（按 query 选页时同样是可变的）
+  const tailBlocks: string[] = []
+  if (supplementBlock) tailBlocks.push(supplementBlock)
+  if (extrasBlock) tailBlocks.push(extrasBlock)
+  return tailBlocks.length > 0 ? `${stablePrompt}\n\n${tailBlocks.join('\n\n')}` : stablePrompt
 }

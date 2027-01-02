@@ -1730,9 +1730,31 @@
   margin-left: auto;
 }
 
+/* 本会话累计 token：贴在消息列表下方的一条小字（无任何 usage 时不渲染） */
+.cw-ai-session-usage {
+  margin: 0 12px 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f6f5fb;
+  color: #8b889c;
+  font-size: 10px;
+  line-height: 1.4;
+  text-align: right;
+  user-select: none;
+}
+
 .cw-ai-msg-usage {
   margin-top: 5px;
   color: #9a97a8;
+  font-size: 9.5px;
+  line-height: 1.4;
+  text-align: right;
+  user-select: none;
+}
+
+.cw-ai-msg-context {
+  margin-top: 5px;
+  color: #8a8799;
   font-size: 9.5px;
   line-height: 1.4;
   text-align: right;

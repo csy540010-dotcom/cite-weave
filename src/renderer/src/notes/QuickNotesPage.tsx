@@ -4,16 +4,20 @@
  * - 主区为列表式管理（搜索、排序、类型筛选、新建下拉：文本笔记 / 待办清单），支持拖拽到左侧分类；
  * - 点击条目或新建后进入普通笔记式内页：文本笔记写正文，待办清单为可勾选清单；自动保存并同步到浮窗 / 阅读器侧栏。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { LIBRARY_ROWS_MIME } from '../library/LibraryView'
 import RichTextEditor from './RichTextEditor'
+import QuickTodoEditor from './QuickTodoEditor'
+import QuickNoteTagEditor from './QuickNoteTagEditor'
 import { htmlToMarkdown, markdownOrTextToHtml } from './richText'
 import type { QuickNotesWorkspaceApi } from './useQuickNotesWorkspace'
 import {
+  collectQuickNoteTags,
   createQuickNote,
   deleteQuickNote,
   makeTodoItem,
   quickNoteTargetLabel,
+  restoreQuickNote,
   todoStats,
   updateQuickNote,
   type QuickNote,
@@ -22,9 +26,13 @@ import {
 } from './quickNotes'
 import './notes.css'
 import './quickNotes.css'
+import './quickNotesDesktop.css'
 
 type SortKey = 'updatedAt' | 'createdAt' | 'title'
 type TypeFilter = 'all' | 'text' | 'todo'
+/** 列表浏览方式：上下滑动（纵向列表）/ 左右翻页（一页一条，左右翻看）。 */
+type BrowseMode = 'scroll' | 'pager'
+const BROWSE_MODE_KEY = 'citeweave.quicknotes.browse-mode'
 type Draft = {
   kind: QuickNoteKind
   title: string
@@ -37,10 +45,17 @@ type Draft = {
 
 const DRAFT_ID = '__draft__'
 
+type UndoAction = {
+  kind: 'trash' | 'restore' | 'delete'
+  note: QuickNote
+}
+
 type Props = {
   workspace: QuickNotesWorkspaceApi
   leftSidebarCollapsed?: boolean
   onToggleLeftSidebar?: () => void
+  /** 打开正文里的链接：文献链接 citeweave://… 或外部链接。 */
+  onOpenLink?: (href: string) => void
 }
 
 function formatTime(value: number): string {
@@ -77,7 +92,8 @@ function viewLabel(view: Props['workspace']['view']): string {
 export default function QuickNotesPage({
   workspace,
   leftSidebarCollapsed,
-  onToggleLeftSidebar
+  onToggleLeftSidebar,
+  onOpenLink
 }: Props) {
   const {
     notes,
@@ -91,14 +107,30 @@ export default function QuickNotesPage({
   const [sortKey, setSortKey] = useState<SortKey>('updatedAt')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [newMenuOpen, setNewMenuOpen] = useState(false)
+  const [browseMode, setBrowseMode] = useState<BrowseMode>(() => {
+    try {
+      return localStorage.getItem(BROWSE_MODE_KEY) === 'pager' ? 'pager' : 'scroll'
+    } catch {
+      return 'scroll'
+    }
+  })
+  /** 左右翻页模式下当前页对应的随记 id（不随排序变化丢失）。 */
+  const [pagerNoteId, setPagerNoteId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [todoInput, setTodoInput] = useState('')
-  /** 标签输入框里正在输入的文本（点添加 / 回车后成为标签）。 */
-  const [tagsInput, setTagsInput] = useState('')
   const [notice, setNotice] = useState('')
+  /** 最近一次可撤销的删除 / 移入回收站 / 恢复操作；Ctrl+Z 或点提示条里的「撤销」还原。 */
+  const [undoAction, setUndoAction] = useState<UndoAction | null>(null)
+  const noticeTimerRef = useRef<number | null>(null)
   /** 文本笔记的 Markdown 所见即所得编辑器内容（HTML）；落库前转回 Markdown，兼容浮窗与侧栏。 */
   const [editorHtml, setEditorHtml] = useState('')
+  /**
+   * 本次编辑会话里的待办列表（可含尚未填写的空行）：
+   * 空行不落库，但需要留在界面上（回车连续新增 / 失焦自动移除），
+   * 因此编辑待办时以这里的列表为准，落库由 applyTodoItems 过滤空行后完成。
+   */
+  const [localTodos, setLocalTodos] = useState<QuickTodoItem[] | null>(null)
   const loadedEditorRef = useRef<string | null>(null)
   const keepEditorRef = useRef<string | null>(null)
   const titleRef = useRef<HTMLInputElement>(null)
@@ -113,6 +145,7 @@ export default function QuickNotesPage({
     if (editingId && editingId !== DRAFT_ID && !notes.some((note) => note.id === editingId)) {
       setEditingId(null)
       setDraft(null)
+      setLocalTodos(null)
     }
   }, [notes, editingId])
 
@@ -177,16 +210,66 @@ export default function QuickNotesPage({
     return { pending, done }
   }, [visibleNotes])
 
-  const flash = (text: string): void => {
+  const flash = (text: string, duration = 1800): void => {
     setNotice(text)
-    window.setTimeout(() => setNotice(''), 1800)
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = window.setTimeout(() => setNotice(''), duration)
   }
+
+  useEffect(
+    () => () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
+    },
+    []
+  )
+
+  const undoLast = (): void => {
+    if (!undoAction) return
+    const { kind, note } = undoAction
+    if (kind === 'trash') {
+      updateQuickNote(note.id, { trashedAt: null })
+      flash('已撤销：随记已恢复')
+    } else if (kind === 'restore') {
+      updateQuickNote(note.id, { trashedAt: Date.now() })
+      flash('已撤销：随记已放回回收站')
+    } else {
+      restoreQuickNote(note)
+      flash('已撤销：随记已恢复')
+    }
+    setUndoAction(null)
+  }
+
+  const undoRef = useRef(undoLast)
+  undoRef.current = undoLast
+
+  // 列表里按 Ctrl+Z 撤销上一步删除（在输入框 / 富文本里时保留原生文本撤销）。
+  useEffect(() => {
+    if (!undoAction) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'z') return
+      const target = event.target as HTMLElement | null
+      if (
+        target &&
+        target.closest(
+          'input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'
+        )
+      ) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      undoRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [undoAction])
 
   const openNote = (id: string): void => {
     setEditingId(id)
     setDraft(null)
+    setLocalTodos(null)
     setTodoInput('')
-    setTagsInput('')
   }
 
   const openNew = (kind: QuickNoteKind): void => {
@@ -194,8 +277,8 @@ export default function QuickNotesPage({
     if (view.kind === 'trash') setView({ kind: 'all' })
     setEditingId(DRAFT_ID)
     setDraft({ kind, title: '', content: '', todoItems: [], tags: [], collections: [] })
+    setLocalTodos(null)
     setTodoInput('')
-    setTagsInput('')
     window.setTimeout(() => {
       if (kind === 'todo') todoInputRef.current?.focus()
       else titleRef.current?.focus()
@@ -205,6 +288,7 @@ export default function QuickNotesPage({
   const closeEditor = (): void => {
     setEditingId(null)
     setDraft(null)
+    setLocalTodos(null)
     setTodoInput('')
   }
 
@@ -235,10 +319,84 @@ export default function QuickNotesPage({
   const editing = activeNote || draft
   const editingKind: QuickNoteKind = activeNote ? activeNote.kind : draft?.kind ?? 'text'
   const titleValue = activeNote ? activeNote.title : draft?.title ?? ''
-  const todoItems: QuickTodoItem[] = activeNote ? activeNote.todoItems : draft?.todoItems ?? []
+  /** 待办列表：编辑会话内以 localTodos 为准（可含未填写的空行），否则取随记里已保存的条目。 */
+  const todoItems: QuickTodoItem[] =
+    localTodos ?? (activeNote ? activeNote.todoItems : draft?.todoItems ?? [])
   const currentTags: string[] = activeNote ? activeNote.tags : draft?.tags ?? []
   const currentCollections: string[] = activeNote ? activeNote.collections ?? [] : draft?.collections ?? []
   const folderValue = currentCollections[0] ?? ''
+  /** 全部随记里用过的标签：作为「点选添加」候选。 */
+  const tagSuggestions = useMemo(() => collectQuickNoteTags(notes), [notes])
+
+  // ===== 浏览方式：上下滑动列表 / 左右翻页 =====
+  const changeBrowseMode = (mode: BrowseMode): void => {
+    setBrowseMode(mode)
+    try {
+      localStorage.setItem(BROWSE_MODE_KEY, mode)
+    } catch {
+      /* 本地存储不可用时仅本次会话生效 */
+    }
+  }
+
+  const pagerIndex = useMemo(() => {
+    if (filtered.length === 0) return 0
+    const index = pagerNoteId ? filtered.findIndex((note) => note.id === pagerNoteId) : -1
+    return index >= 0 ? index : 0
+  }, [filtered, pagerNoteId])
+  const pagerNote = browseMode === 'pager' ? filtered[pagerIndex] ?? null : null
+  const pagerContentHtml = useMemo(
+    () => (pagerNote && pagerNote.kind === 'text' ? markdownOrTextToHtml(pagerNote.content) : ''),
+    [pagerNote]
+  )
+
+  const goPager = (index: number): void => {
+    const target = filtered[index]
+    if (target) setPagerNoteId(target.id)
+  }
+
+  // 左右翻页模式下支持键盘 ← / → 翻页（输入框 / 下拉框里不接管）。
+  useEffect(() => {
+    if (browseMode !== 'pager' || editing) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      const target = event.target as HTMLElement | null
+      if (
+        target &&
+        target.closest(
+          'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'
+        )
+      ) {
+        return
+      }
+      if (event.key === 'ArrowLeft' && pagerIndex > 0) {
+        event.preventDefault()
+        goPager(pagerIndex - 1)
+      } else if (event.key === 'ArrowRight' && pagerIndex < filtered.length - 1) {
+        event.preventDefault()
+        goPager(pagerIndex + 1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [browseMode, editing, filtered, pagerIndex])
+
+  /** 翻页预览里点击文献链接 / 外部链接：交给宿主打开。 */
+  const handlePagerContentClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement | null
+    const anchor = target?.closest('a')
+    if (!anchor) return
+    const href = anchor.getAttribute('href') || ''
+    if (!href) return
+    event.preventDefault()
+    if (onOpenLink) {
+      onOpenLink(href)
+    } else if (/^(https?:\/\/|mailto:)/i.test(href)) {
+      void window.api.openExternalUrl(href)
+    } else if (/^citeweave:\/\//i.test(href)) {
+      void window.api.quickNoteOpenLink?.(href)
+    }
+  }
 
   const changeTitle = (value: string): void => {
     if (activeNote) updateQuickNote(activeNote.id, { title: value })
@@ -263,42 +421,30 @@ export default function QuickNotesPage({
     }
   }
 
-  /** 标签以“增加”的方式维护：输入后回车或点「添加」生成标签胶囊，可单个移除。 */
-  const addTag = (raw: string): void => {
-    const parts = raw
-      .split(/[,，;；]/)
-      .map((tag) => tag.trim().replace(/^#+/, ''))
-      .filter(Boolean)
-    if (parts.length === 0) {
-      setTagsInput('')
-      return
-    }
-    const next = [...currentTags]
-    for (const part of parts) {
-      if (!next.includes(part)) next.push(part)
-    }
-    setTagsInput('')
+  /** 标签：输入回车 / 点「添加」/ 直接点下方候选标签即可；点击胶囊上的 × 移除。 */
+  const changeTags = (next: string[]): void => {
     if (activeNote) updateQuickNote(activeNote.id, { tags: next })
     else if (draft) saveDraft({ ...draft, tags: next })
   }
 
-  const removeTag = (tag: string): void => {
-    const next = currentTags.filter((item) => item !== tag)
-    if (activeNote) updateQuickNote(activeNote.id, { tags: next })
-    else if (draft) saveDraft({ ...draft, tags: next })
-  }
-
+  /**
+   * 待办编辑区变更：界面保留完整列表（含尚未填写的空行），落库只写入有内容的条目，
+   * 因此新增空行不会产生空待办记录，也不会把整条随记写坏。
+   */
   const applyTodoItems = (nextItems: QuickTodoItem[]): void => {
+    setLocalTodos(nextItems)
+    const persistable = nextItems.filter((item) => item.text.trim())
     if (activeNote) {
-      updateQuickNote(activeNote.id, { todoItems: nextItems })
+      updateQuickNote(activeNote.id, { todoItems: persistable })
       return
     }
     if (draft) {
-      if (nextItems.length > 0) saveDraft({ ...draft, todoItems: nextItems })
-      else setDraft({ ...draft, todoItems: nextItems })
+      if (persistable.length > 0) saveDraft({ ...draft, todoItems: persistable })
+      else setDraft({ ...draft, todoItems: persistable })
     }
   }
 
+  /** 列表末尾的添加行：回车 / 点「添加」后追加到末尾并保持输入框聚焦，可连续录入。 */
   const addTodoItem = (): void => {
     const text = todoInput.trim()
     if (!text) return
@@ -307,75 +453,75 @@ export default function QuickNotesPage({
     window.setTimeout(() => todoInputRef.current?.focus(), 30)
   }
 
-  const toggleTodoItem = (itemId: string): void => {
-    applyTodoItems(
-      todoItems.map((item) => {
-        if (item.id !== itemId) return item
-        if (item.done) {
-          return { id: item.id, text: item.text, done: false, createdAt: item.createdAt }
-        }
-        return { ...item, done: true, doneAt: Date.now() }
-      })
-    )
-  }
-
-  const changeTodoText = (itemId: string, text: string): void => {
-    applyTodoItems(todoItems.map((item) => (item.id === itemId ? { ...item, text } : item)))
-  }
-
-  const removeTodoItem = (itemId: string): void => {
-    applyTodoItems(todoItems.filter((item) => item.id !== itemId))
-  }
-
-  const clearDoneTodos = (): void => {
-    applyTodoItems(todoItems.filter((item) => !item.done))
-  }
-
   const togglePin = (): void => {
     if (!activeNote) return
     updateQuickNote(activeNote.id, { pinned: !activeNote.pinned })
   }
 
-  /** 列表行快捷操作：移入回收站 / 恢复 / 彻底删除。 */
+  /** 列表行快捷操作：移入回收站 / 恢复 / 彻底删除，均支持撤销（Ctrl+Z 或点提示条撤销）。 */
   const trashNote = (id: string): void => {
+    const note = notes.find((item) => item.id === id)
+    if (!note) return
     updateQuickNote(id, { trashedAt: Date.now() })
-    flash('已移入回收站')
+    setUndoAction({ kind: 'trash', note })
+    flash('已移入回收站 · Ctrl+Z 撤销', 4200)
   }
 
   const restoreNote = (id: string): void => {
+    const note = notes.find((item) => item.id === id)
+    if (!note) return
     updateQuickNote(id, { trashedAt: null })
-    flash('已恢复随记')
+    setUndoAction({ kind: 'restore', note })
+    flash('已恢复随记 · Ctrl+Z 撤销', 4200)
   }
 
   const deleteNote = (id: string): void => {
+    const note = notes.find((item) => item.id === id)
+    if (!note) return
     deleteQuickNote(id)
-    flash('已彻底删除')
+    setUndoAction({ kind: 'delete', note })
+    flash('已彻底删除 · Ctrl+Z 撤销', 4200)
   }
 
   const trashActive = (): void => {
     if (!activeNote) return
     updateQuickNote(activeNote.id, { trashedAt: Date.now() })
-    flash('已移入回收站')
+    setUndoAction({ kind: 'trash', note: activeNote })
+    flash('已移入回收站 · Ctrl+Z 撤销', 4200)
     setEditingId(null)
+    setLocalTodos(null)
   }
 
   const restoreActive = (): void => {
     if (!activeNote) return
     updateQuickNote(activeNote.id, { trashedAt: null })
-    flash('已恢复随记')
+    setUndoAction({ kind: 'restore', note: activeNote })
+    flash('已恢复随记 · Ctrl+Z 撤销', 4200)
     setEditingId(null)
+    setLocalTodos(null)
   }
 
   const deleteActive = (): void => {
     if (!activeNote) return
     deleteQuickNote(activeNote.id)
-    flash('已彻底删除')
+    setUndoAction({ kind: 'delete', note: activeNote })
+    flash('已彻底删除 · Ctrl+Z 撤销', 4200)
     setEditingId(null)
+    setLocalTodos(null)
   }
 
-  const todoDoneCount = todoItems.filter((item) => item.done).length
-  const todoTotal = todoItems.length
-  const todoPercent = todoTotal > 0 ? Math.round((todoDoneCount / todoTotal) * 100) : 0
+  /** 底部提示条：可撤销操作时带「撤销」按钮（Ctrl+Z 同样有效）。 */
+  const renderNotice = () =>
+    notice ? (
+      <div className="cw-notes-notice" role="status">
+        <span>{notice}</span>
+        {undoAction && (
+          <button type="button" className="cw-notes-notice-undo" data-quicknotes-undo onClick={undoLast}>
+            撤销
+          </button>
+        )}
+      </div>
+    ) : null
 
   // ===== 内页（普通笔记式编辑） =====
   if (editing) {
@@ -419,21 +565,55 @@ export default function QuickNotesPage({
 
           <div className="cw-wnotes-editor-scroll">
             <div className="cw-wnotes-editor-inner">
-              <input
-                ref={titleRef}
-                className="cw-notes-title"
-                data-quicknotes-title
-                type="text"
-                value={titleValue}
-                placeholder={editingKind === 'todo' ? '待办清单标题（可选）' : '标题'}
-                aria-label="随记标题"
-                onChange={(event) => changeTitle(event.target.value)}
-              />
+              {/* 标题、工具栏与正文同处一张圆角卡片：标题行 → 工具栏 → 正文 / 待办列表 */}
+              <div className={`cw-wnotes-card is-${editingKind}`} data-quicknotes-card>
+                <input
+                  ref={titleRef}
+                  className="cw-notes-title"
+                  data-quicknotes-title
+                  type="text"
+                  value={titleValue}
+                  placeholder="标题"
+                  aria-label="随记标题"
+                  onChange={(event) => changeTitle(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                    if (editingKind === 'todo') {
+                      event.preventDefault()
+                      todoInputRef.current?.focus()
+                    }
+                  }}
+                />
+
+                {editingKind === 'todo' ? (
+                  <QuickTodoEditor
+                    scope="page"
+                    className="cw-todo--page"
+                    items={todoItems}
+                    onChange={applyTodoItems}
+                    addValue={todoInput}
+                    onAddValueChange={setTodoInput}
+                    onAdd={addTodoItem}
+                    addInputRef={todoInputRef}
+                  />
+                ) : (
+                  <div className="cw-notes-md" data-quicknotes-content>
+                    <RichTextEditor
+                      value={editorHtml}
+                      onChange={changeContentHtml}
+                      placeholder="写点什么…支持 Markdown：输入 # 标题、- 列表、> 引用、**加粗**、代码块"
+                      ariaLabel="随记内容"
+                      onOpenLink={onOpenLink}
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="cw-wnotes-editor-meta">
-                <label className="cw-wnotes-meta-field">
+                <label className="cw-wnotes-meta-field cw-wnotes-save-field">
                   <span>保存到</span>
                   <select
-                    className="cw-notes-target"
+                    className="cw-wnotes-folder-select"
                     data-quicknotes-target
                     value={folderValue}
                     aria-label="保存到随记库文件夹"
@@ -449,162 +629,19 @@ export default function QuickNotesPage({
                 </label>
                 <div className="cw-wnotes-meta-field cw-wnotes-tags-field">
                   <span>标签</span>
-                  <div className="cw-wnotes-tag-editor">
-                    <div className="cw-wnotes-tag-list" data-quicknotes-tag-list>
-                      {currentTags.map((tag) => (
-                        <span key={tag} className="cw-wnotes-tag-chip" data-quicknotes-tag={tag}>
-                          <span className="cw-wnotes-tag-text">{tag}</span>
-                          <button
-                            type="button"
-                            className="cw-wnotes-tag-remove"
-                            data-quicknotes-tag-remove={tag}
-                            title={`移除标签「${tag}」`}
-                            aria-label={`移除标签 ${tag}`}
-                            onClick={() => removeTag(tag)}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                      <input
-                        type="text"
-                        className="cw-wnotes-tag-input"
-                        data-quicknotes-tags
-                        value={tagsInput}
-                        placeholder={currentTags.length ? '继续添加标签…' : '输入标签，回车或点添加'}
-                        aria-label="新增随记标签"
-                        onChange={(event) => setTagsInput(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault()
-                            addTag(tagsInput)
-                          } else if (event.key === 'Backspace' && !tagsInput && currentTags.length > 0) {
-                            removeTag(currentTags[currentTags.length - 1])
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="cw-wnotes-tag-add"
-                        data-quicknotes-tag-add
-                        disabled={!tagsInput.trim()}
-                        onClick={() => addTag(tagsInput)}
-                      >
-                        ＋ 添加
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {editingKind === 'todo' ? (
-                <div className="cw-notes-todo" data-quicknotes-todo>
-                  <div className="cw-notes-todo-head">
-                    <span className="cw-notes-todo-count">
-                      {todoTotal > 0 ? `已完成 ${todoDoneCount} / ${todoTotal}` : '暂无待办事项'}
-                    </span>
-                    <div className="cw-notes-todo-bar" aria-hidden="true">
-                      <i style={{ width: `${todoPercent}%` }} />
-                    </div>
-                    {todoDoneCount > 0 && (
-                      <button type="button" className="cw-notes-todo-clear" onClick={clearDoneTodos}>
-                        清除已完成
-                      </button>
-                    )}
-                  </div>
-                  <div className="cw-notes-todo-list">
-                    {todoItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`cw-notes-todo-item ${item.done ? 'is-done' : ''}`}
-                        data-quicknotes-todo-item={item.id}
-                      >
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={item.done}
-                          aria-label={item.done ? '标记为未完成' : '标记为已完成'}
-                          className="cw-notes-todo-check"
-                          data-quicknotes-todo-toggle={item.id}
-                          onClick={() => toggleTodoItem(item.id)}
-                        >
-                          {item.done && (
-                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3">
-                              <path d="m5 12 4.5 4.5L19 7" />
-                            </svg>
-                          )}
-                        </button>
-                        <input
-                          className="cw-notes-todo-text"
-                          type="text"
-                          value={item.text}
-                          aria-label="待办事项内容"
-                          onChange={(event) => changeTodoText(item.id, event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                              todoInputRef.current?.focus()
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="cw-notes-todo-del"
-                          title="删除该待办事项"
-                          aria-label="删除该待办事项"
-                          onClick={() => removeTodoItem(item.id)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="cw-notes-todo-add">
-                    <input
-                      ref={todoInputRef}
-                      type="text"
-                      className="cw-notes-todo-add-input"
-                      data-quicknotes-todo-input
-                      value={todoInput}
-                      placeholder="添加待办事项，回车确认"
-                      aria-label="添加待办事项"
-                      onChange={(event) => setTodoInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          addTodoItem()
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="cw-notes-todo-add-btn"
-                      data-quicknotes-todo-add
-                      disabled={!todoInput.trim()}
-                      onClick={addTodoItem}
-                    >
-                      添加
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="cw-notes-md" data-quicknotes-content>
-                  <RichTextEditor
-                    value={editorHtml}
-                    onChange={changeContentHtml}
-                    placeholder="写点什么…支持 Markdown：输入 # 标题、- 列表、> 引用、**加粗**、代码块"
-                    ariaLabel="随记内容"
+                  <QuickNoteTagEditor
+                    key={editingId ?? 'draft'}
+                    tags={currentTags}
+                    suggestions={tagSuggestions}
+                    onChange={changeTags}
+                    testPrefix="quicknotes"
                   />
                 </div>
-              )}
+              </div>
             </div>
           </div>
         </div>
-        {notice && (
-          <div className="cw-notes-notice" role="status">
-            {notice}
-          </div>
-        )}
+        {renderNotice()}
       </div>
     )
   }
@@ -666,6 +703,28 @@ export default function QuickNotesPage({
           <option value="createdAt">最近创建</option>
           <option value="title">标题 A→Z</option>
         </select>
+        <div className="cw-wnotes-browse-toggle" role="group" aria-label="浏览方式">
+          <button
+            type="button"
+            className={`cw-wnotes-browse-btn${browseMode === 'scroll' ? ' is-active' : ''}`}
+            data-quicknotes-browse-scroll
+            aria-pressed={browseMode === 'scroll'}
+            title="上下滑动浏览随记列表"
+            onClick={() => changeBrowseMode('scroll')}
+          >
+            上下滑动
+          </button>
+          <button
+            type="button"
+            className={`cw-wnotes-browse-btn${browseMode === 'pager' ? ' is-active' : ''}`}
+            data-quicknotes-browse-pager
+            aria-pressed={browseMode === 'pager'}
+            title="左右翻页浏览随记（键盘 ← / →）"
+            onClick={() => changeBrowseMode('pager')}
+          >
+            左右翻页
+          </button>
+        </div>
         <div className="lib-toolbar-spacer" />
         <span className="lib-count" data-quicknotes-count>
           {filtered.length} 条
@@ -775,6 +834,130 @@ export default function QuickNotesPage({
             </button>
           )}
         </div>
+      ) : browseMode === 'pager' && pagerNote ? (
+        <div className="cw-wnotes-pager" data-quicknotes-pager>
+          <div className="cw-wnotes-pager-stage">
+            <article className="cw-wnotes-pager-card" data-quicknote-page-card={pagerNote.id}>
+              <header className="cw-wnotes-pager-head">
+                <span className={`cw-wnotes-kind-chip ${pagerNote.kind === 'todo' ? 'is-todo' : 'is-text'}`}>
+                  {pagerNote.kind === 'todo' ? '待办清单' : '文本笔记'}
+                </span>
+                <h3 className="cw-wnotes-pager-title" title={pagerNote.title}>
+                  {pagerNote.pinned && <em className="cw-wnotes-row-pin" title="已置顶">★</em>}
+                  {pagerNote.title || (pagerNote.kind === 'todo' ? '未命名待办' : '未命名随记')}
+                </h3>
+                <span className="cw-wnotes-editor-time">更新于 {formatTime(pagerNote.updatedAt)}</span>
+                <span className="cw-notes-meta-spacer" />
+                {isTrashView ? (
+                  <>
+                    <button
+                      type="button"
+                      className="cw-notes-meta-btn"
+                      data-quicknote-pager-restore={pagerNote.id}
+                      onClick={() => restoreNote(pagerNote.id)}
+                    >
+                      恢复
+                    </button>
+                    <button
+                      type="button"
+                      className="cw-notes-meta-btn is-danger"
+                      data-quicknote-pager-delete={pagerNote.id}
+                      onClick={() => deleteNote(pagerNote.id)}
+                    >
+                      彻底删除
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="cw-notes-meta-btn" onClick={() => openNote(pagerNote.id)}>
+                      编辑
+                    </button>
+                    <button
+                      type="button"
+                      className="cw-notes-meta-btn is-danger"
+                      data-quicknote-pager-trash={pagerNote.id}
+                      onClick={() => trashNote(pagerNote.id)}
+                    >
+                      移入回收站
+                    </button>
+                  </>
+                )}
+              </header>
+              {(pagerNote.tags.length > 0 ||
+                (pagerNote.collections ?? []).length > 0 ||
+                quickNoteTargetLabel(pagerNote.target) !== '随记库') && (
+                <div className="cw-wnotes-pager-meta">
+                  {pagerNote.target.kind !== 'standalone' && (
+                    <span className="cw-wnotes-pager-chip">
+                      {quickNoteTargetLabel(pagerNote.target)}
+                    </span>
+                  )}
+                  {(pagerNote.collections ?? []).map((name) => (
+                    <span key={name} className="cw-wnotes-pager-chip is-folder">
+                      📁 {name}
+                    </span>
+                  ))}
+                  {pagerNote.tags.map((tag) => (
+                    <span key={tag} className="cw-wnotes-pager-chip is-tag">
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {pagerNote.kind === 'todo' ? (
+                <ul className="cw-wnotes-pager-todos">
+                  {pagerNote.todoItems.length === 0 ? (
+                    <li className="cw-wnotes-pager-empty">还没有待办事项</li>
+                  ) : (
+                    pagerNote.todoItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className={item.done ? 'is-done' : ''}
+                        data-checked={item.done ? 'true' : 'false'}
+                      >
+                        <span className="cw-wnotes-pager-check" aria-hidden="true">
+                          {item.done ? '✓' : ''}
+                        </span>
+                        <span>{item.text}</span>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              ) : pagerNote.content.trim() ? (
+                <div
+                  className="cw-wnotes-pager-content"
+                  onClick={handlePagerContentClick}
+                  dangerouslySetInnerHTML={{ __html: pagerContentHtml }}
+                />
+              ) : (
+                <div className="cw-wnotes-pager-empty">这条随记还没有正文，点击「编辑」开始写。</div>
+              )}
+            </article>
+          </div>
+          <div className="cw-wnotes-pager-nav">
+            <button
+              type="button"
+              className="cw-wnotes-pager-btn"
+              data-quicknotes-page-prev
+              disabled={pagerIndex <= 0}
+              onClick={() => goPager(pagerIndex - 1)}
+            >
+              ← 上一页
+            </button>
+            <span className="cw-wnotes-pager-indicator" data-quicknotes-page-indicator>
+              第 {pagerIndex + 1} / {filtered.length} 页
+            </span>
+            <button
+              type="button"
+              className="cw-wnotes-pager-btn"
+              data-quicknotes-page-next
+              disabled={pagerIndex >= filtered.length - 1}
+              onClick={() => goPager(pagerIndex + 1)}
+            >
+              下一页 →
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="cw-wnotes-table" role="table" aria-label="随记列表">
           <div className="cw-wnotes-table-head" role="row">
@@ -788,17 +971,48 @@ export default function QuickNotesPage({
                 key={note.id}
                 className="cw-wnotes-row"
                 role="row"
+                tabIndex={0}
                 data-quicknote-row={note.id}
                 data-quicknote-kind={note.kind}
-                draggable={!isTrashView}
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'move'
-                  event.dataTransfer.setData(LIBRARY_ROWS_MIME, JSON.stringify([note.id]))
-                  event.dataTransfer.setData('text/plain', note.id)
-                }}
                 onClick={() => openNote(note.id)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    openNote(note.id)
+                  } else if (event.key === 'Delete') {
+                    event.preventDefault()
+                    if (isTrashView) deleteNote(note.id)
+                    else trashNote(note.id)
+                  }
+                }}
               >
                 <span className="cw-wnotes-col-title">
+                  {/* 拖拽只从把手开始：整行可点击打开，不会被轻微移动误判成拖拽而点不动 */}
+                  {!isTrashView && (
+                    <span
+                      className="cw-wnotes-drag-handle"
+                      draggable
+                      title="拖动到左侧分类 / 回收站"
+                      aria-label="拖动随记"
+                      data-quicknote-drag={note.id}
+                      onClick={(event) => event.stopPropagation()}
+                      onDragStart={(event) => {
+                        event.stopPropagation()
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData(LIBRARY_ROWS_MIME, JSON.stringify([note.id]))
+                        event.dataTransfer.setData('text/plain', note.id)
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                        <circle cx="9" cy="6" r="1.5" />
+                        <circle cx="15" cy="6" r="1.5" />
+                        <circle cx="9" cy="12" r="1.5" />
+                        <circle cx="15" cy="12" r="1.5" />
+                        <circle cx="9" cy="18" r="1.5" />
+                        <circle cx="15" cy="18" r="1.5" />
+                      </svg>
+                    </span>
+                  )}
                   <span className={`cw-wnotes-row-ico is-${note.kind}`} aria-hidden="true">
                     {note.kind === 'todo' ? (
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -897,11 +1111,7 @@ export default function QuickNotesPage({
         </div>
       )}
 
-      {notice && (
-        <div className="cw-notes-notice" role="status">
-          {notice}
-        </div>
-      )}
+      {renderNotice()}
     </div>
   )
 }

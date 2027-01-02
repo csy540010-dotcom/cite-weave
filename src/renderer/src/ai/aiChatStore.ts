@@ -121,6 +121,8 @@ export type AiChatItem = {
   versions?: AiMessageVersion[]
   /** 当前激活版本下标（对应 versions）。 */
   versionIndex?: number
+  /** 本条回答生成时实际使用的上下文级别（none 通用问答 / brief 仅摘要 / full 含正文与文献库）。 */
+  contextLevel?: 'none' | 'brief' | 'full'
 }
 
 const CONVERSATIONS_KEY = 'citeweave.ai.conversations.v2'
@@ -235,6 +237,9 @@ function sanitizeMessages(value: unknown): AiChatItem[] {
       ...(literature ? { literature } : {}),
       ...(versions ? { versions } : {}),
       ...(versionIndex !== undefined ? { versionIndex } : {}),
+      ...(item.contextLevel === 'none' || item.contextLevel === 'brief' || item.contextLevel === 'full'
+        ? { contextLevel: item.contextLevel }
+        : {}),
       ...(Array.isArray(item.tools) && item.tools.length > 0
         ? {
             tools: item.tools

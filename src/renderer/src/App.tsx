@@ -79,6 +79,7 @@ import {
 } from './library/dedupe'
 import RightToolRail, { type RightTool } from './browser/RightToolRail'
 import { readRuntimeAiConfig } from './ai/aiChatStore'
+import { setLibrarySnapshot } from './ai/librarySnapshot'
 import { toSnapshotRecord } from './citation/librarySnapshot'
 import {
   buildAgentSnapshot,
@@ -3211,6 +3212,30 @@ function App() {
     setLibraryDetail(record)
   }
 
+  /** 打开随记正文里的文献 / 文章链接（含浮窗转发过来的）：定位到对应记录详情。 */
+  const openAppLinkRef = useRef<(href: string) => void>(() => undefined)
+  openAppLinkRef.current = (href: string) => {
+    const value = String(href || '').trim()
+    const match = /^citeweave:\/\/(library|article)\/([A-Za-z0-9_.:-]{1,120})$/.exec(value)
+    if (!match) {
+      if (/^(https?:\/\/|mailto:)/i.test(value)) void window.api.openExternalUrl(value)
+      return
+    }
+    const record = findRecord(match[2])
+    if (!record) return
+    const isArticle = match[1] === 'article' || isArticleRecordOf(record)
+    setActiveItem(isArticle ? 'articles' : 'library')
+    setFileManagerMode(isArticle)
+    showDetail(record)
+    setRightTool('detail')
+    setRightSidebarOpen(true)
+  }
+  useEffect(() => {
+    const off = window.api.onAppOpenLink?.((href) => openAppLinkRef.current(href))
+    return () => off?.()
+  }, [])
+  const openNoteLink = (href: string): void => openAppLinkRef.current(href)
+
   /** 打开详情并确保右侧信息栏可见：文章没有 PDF 阅读器，详情就是它的「打开」。 */
   const revealDetail = (record: LibraryRecord) => {
     showDetail(record)
@@ -4510,6 +4535,24 @@ function App() {
     }
   })
 
+  // 把文献库快照同步给 AI 面板（阅读器 / 文章页没有直接传入 libraryItems 时也能读取全部文献）
+  useEffect(() => {
+    setLibrarySnapshot(
+      [...currentBatch, ...recentImports, ...articleRecords].map((record) => {
+        const meta = record.metadata
+        return {
+          id: record.id,
+          title: meta?.title?.trim() || record.name,
+          authors: meta?.authors || [],
+          year: meta?.year || '',
+          venue: meta?.journal || '',
+          doi: meta?.doi || '',
+          abstract: meta?.abstractZh || meta?.abstract || ''
+        }
+      })
+    )
+  }, [currentBatch, recentImports, articleRecords])
+
   /** 文献信息面板：文献库外部侧栏与阅读器内共用同一个详情组件与全部回调。 */
   const renderLibraryDetailPanel = (recordArg?: LibraryRecord) => {
     const detailRecord = recordArg ?? activeLibraryDetail
@@ -4733,6 +4776,7 @@ function App() {
             onDeleteCollection={quickNotes.deleteCollection}
             onReorderCollection={quickNotes.reorderCollection}
             onDropRecords={(ids, name) => quickNotes.assignCollection(ids, name)}
+            onDropRecordsRoot={(ids) => quickNotes.assignCollection(ids, null)}
             onDropTrash={(ids) => quickNotes.trashNotes(ids)}
             onExit={() => setFileManagerMode(false)}
           />
@@ -5217,6 +5261,7 @@ function App() {
                     workspace={quickNotes}
                     leftSidebarCollapsed={isCollapsed}
                     onToggleLeftSidebar={() => setIsCollapsed((value) => !value)}
+                    onOpenLink={openNoteLink}
                   />
                 )}
                 {activeItem === 'community' && (
@@ -5340,8 +5385,12 @@ function App() {
             </div>
           )}
 
-          {rightTool === 'ai' && rightSidebarOpen && (
-            <div className="detail-slot" style={{ width: detailWidth }}>
+          {/* AI 面板常驻：收起侧栏只隐藏，不卸载，避免再次打开时重新载入对话 / 丢失正在输入的内容 */}
+          {rightTool === 'ai' && (
+            <div
+              className="detail-slot"
+              style={{ width: detailWidth, display: rightSidebarOpen ? undefined : 'none' }}
+            >
               <Suspense fallback={null}>
               <AiAssistantPanel
                 paper={workspacePaper}

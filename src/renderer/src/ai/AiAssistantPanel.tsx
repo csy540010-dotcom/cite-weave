@@ -11,6 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AI_CONTEXT_BUDGETS,
   AI_EXTRA_CONTEXT_BUDGETS,
+  AI_LIBRARY_INDEX_BUDGETS,
+  AI_RELATED_LIBRARY_BUDGETS,
   AI_TUNING_DEFAULTS,
   chatMessageText,
   type AiChatContentPart,
@@ -25,12 +27,27 @@ import {
   type RuntimeQuotaInfo,
   type RuntimeQuotaWindow
 } from '../../../shared/aiTypes'
+import type { AiExtraContext, AiPaperInfo } from './paperContext'
 import {
-  buildPaperReference,
-  buildPaperSystemPrompt,
-  type AiExtraContext,
-  type AiPaperInfo
-} from './paperContext'
+  buildBriefSystemPrompt,
+  buildLightSystemPrompt,
+  buildPaperPromptParts,
+  buildWorkspacePromptParts
+} from './promptBuilders'
+import { resolveContextPlan, type ContextPlan } from './contextRouter'
+import { buildLibraryIndexBlock, selectRelatedLibraryPapers } from './libraryContext'
+import { buildEarlierQuestionsDigest, buildThreadKey } from './contextMemory'
+import { getLibrarySnapshot } from './librarySnapshot'
+import {
+  FIGURE_AUTO_CAPTURE_KEY,
+  MAX_HISTORY_MESSAGES,
+  clipHistoryMessages,
+  formatContextBudgetChars,
+  formatSessionUsage,
+  formatSessionUsageTitle,
+  formatTokenCount,
+  sumUsage
+} from './promptBudget'
 import {
   AI_CONFIG_CHANGED_EVENT,
   deleteConversation,
@@ -150,75 +167,6 @@ export type AiAssistantPanelProps = {
   onImportLiterature?: (
     candidate: AiLiteratureCandidate
   ) => Promise<{ ok: boolean; message: string }>
-}
-
-function buildWorkspaceSystemPrompt(args: {
-  paper: AiPaperInfo
-  pages: string[]
-  mineruMarkdown?: string
-  query: string
-  literatureBlock?: string
-  libraryCount?: number
-  /** 当前文献正文随提示词附带的字符预算（由 AI 面板「上下文档位」决定）。 */
-  budget?: number
-}): string {
-  const { paper, pages, mineruMarkdown, query, literatureBlock, libraryCount = 0, budget } = args
-  const hasSelectedPaper = Boolean(paper.recordId && paper.recordId !== 'workspace')
-  const isArticle = paper.kind === 'article'
-  const subject = isArticle ? '文章' : '文献'
-  const reference = hasSelectedPaper
-    ? buildPaperReference({ paper, pages, ...(mineruMarkdown ? { mineruMarkdown } : {}), query, ...(budget ? { budget } : {}) })
-    : null
-  const hasPaperContent = Boolean(reference && (reference.metaLines.length > 0 || reference.hasContent))
-  const lines = [
-    `你是 CiteWeave 的 AI助手，负责协助用户管理整个文献工作区，并基于用户当前选中的${subject}回答问题。`,
-    '你可以用工具查看、创建、修改、删除笔记与思维导图，生成笔记模板并等待用户确认加入模板库，也可以检索本地文献库与联网查找学术文献。',
-    '回答要求：',
-    '1. 使用与用户提问相同的语言回答。',
-    '2. 管理笔记前先用 get_notes 查看现有节点与层级；写入类操作要等用户批准。',
-    '3. 生成模板时调用 generate_note_template，不要声称已经保存；由用户点击「加入笔记模板」确认。',
-    '4. 不确定或没有工具支持的操作要如实说明，不要编造已执行的动作。'
-  ]
-  if (hasPaperContent && reference) {
-    if (isArticle) {
-      lines.push(
-        '5. 下方「当前选中的文章」就是用户此刻在文章库中选中的文章（网页、公众号或视频笔记剪藏）。用户的「这篇文章 / 当前文章 / 本文」都指它；正文已在下方给出时，直接依据正文回答，绝对不要要求用户再提供链接或全文。',
-        '6. 引用文章具体内容时可直接概括或引用原句；文章没有 PDF 页码，不要编造页码。',
-        '7. 只有下方确实没有给出正文时，才可以说明只能依据摘要/元信息回答。'
-      )
-    } else {
-      lines.push(
-        '5. 下方「当前选中的文献」就是用户此刻在文献库中选中的论文。用户的「这篇论文 / 当前文献 / 本文」都指它；正文已在下方给出时，直接依据正文回答，绝对不要要求用户再上传 PDF 或提供全文链接。',
-        '6. 引用当前选中文献的具体内容时，在句末标注页码，格式为 [p.页码]（如 [p.3]；多页写作 [p.3-5]），页码是 PDF 实际页号（从 1 开始）。没有分页文本时用章节标题，不要编造页码。',
-        '7. 只有下方确实没有给出正文（例如该文献没有 PDF 附件）时，才可以说明只能依据摘要/元信息回答，并建议用户上传附件。'
-      )
-    }
-  } else if (hasSelectedPaper) {
-    lines.push(
-      isArticle
-        ? '5. 用户当前选中了一篇文章，但尚未读取到它的正文或摘要。回答时请基于已有工具或诚实说明缺少哪些信息，不要编造该文章内容。'
-        : '5. 用户当前选中了一篇文献，但尚未读取到它的正文或摘要。回答时请基于已有工具或诚实说明缺少哪些信息，不要编造该论文内容。'
-    )
-  } else {
-    lines.push(
-      '5. 当前没有选中任何文献；不要假设已经读过某篇论文。若用户要讨论某篇具体论文，请提示先在文献库中选中它，或使用联网找文献检索。'
-    )
-  }
-  if (literatureBlock) {
-    lines.push(
-      '6. 下方附有本次检索到的文献候选（本地库与在线公开数据库：OpenAlex、Semantic Scholar、Europe PMC、Crossref、DOAJ、arXiv）。推荐或讨论这些候选时请给出标题、作者、年份、期刊/DOI 等实际字段，并说明来源（本地文献库或卡片标注的来源）；摘要是公开数据库提供的，不要凭空补充；也不要声称已经把它们加入文献库或下载了 PDF。标注「顶刊」的候选属于 Nature / Science / Cell 等顶级期刊系列或计算机顶会，顶刊标记后带学科（如「医学顶刊」「计算机顶刊」）时优先推荐同方向候选；用户想要顶刊/顶会时优先推荐。'
-    )
-  }
-  lines.push(
-    `7. 文献库中共有 ${libraryCount} 篇文献；需要查找本地文献时优先使用 search_library，需要找新论文时使用 search_literature。`
-  )
-
-  const blocks: string[] = [lines.join('\n')]
-  if (hasPaperContent && reference) {
-    blocks.push(`【当前选中的${subject}】\n${reference.metaLines.length > 0 ? reference.metaLines.join('\n') : '（无元信息）'}${reference.contextBlock}`)
-  }
-  if (literatureBlock) blocks.push(literatureBlock)
-  return blocks.join('\n\n')
 }
 
 /** 从用户提问中识别「找文献」意图并提取检索词；不匹配时返回 null。 */
@@ -707,14 +655,19 @@ const QUICK_ACTIONS_ARTICLE: Array<{ id: string; label: string; prompt: string }
   }
 ]
 
-const MAX_HISTORY_MESSAGES = 12
 const AGENT_MODE_KEY = 'citeweave.ai.agent.v1'
 
-/** 额度调节：上下文档位选项（正文随每条提问重新附带，字数越多消耗越大）。 */
+/** 额度调节：上下文档位选项（稳定正文随每条提问附带，字数越多消耗越大；档位字数由共享常量决定）。 */
 const TUNING_CONTEXT_OPTIONS: Array<{ id: AiTuning['context']; label: string; note: string }> = [
-  { id: 'eco', label: '省额度', note: `${AI_CONTEXT_BUDGETS.eco / 10000} 万字` },
-  { id: 'standard', label: '标准', note: `${AI_CONTEXT_BUDGETS.standard / 10000} 万字` },
-  { id: 'full', label: '完整', note: `${AI_CONTEXT_BUDGETS.full / 10000} 万字` }
+  { id: 'eco', label: '省额度', note: formatContextBudgetChars(AI_CONTEXT_BUDGETS.eco) },
+  { id: 'standard', label: '标准', note: formatContextBudgetChars(AI_CONTEXT_BUDGETS.standard) },
+  { id: 'full', label: '完整', note: formatContextBudgetChars(AI_CONTEXT_BUDGETS.full) }
+]
+
+/** 图表自动截页：默认关（命中图表意图只做文字解读），开启后自动附带整页 JPEG 截图（更耗额度）。 */
+const TUNING_FIGURE_AUTO_OPTIONS: Array<{ id: boolean; label: string; note: string }> = [
+  { id: false, label: '关（默认）', note: '只附带自动提取的图表标题与上下文文字，不额外截图，最省额度' },
+  { id: true, label: '开', note: '命中图表意图时自动截取对应页整页 JPEG 作为图片附件，更耗额度（仅内置模型运行时生效）' }
 ]
 
 /** 额度调节：Codex 服务档位（standard 关闭 Fast 省额度）。 */
@@ -734,7 +687,7 @@ const TUNING_EFFORT_OPTIONS: Array<{ id: AiTuning['effort']; label: string; note
 
 function tuningSummaryText(tuning: AiTuning): string {
   const contextLabel = { eco: '省额度', standard: '标准', full: '完整' }[tuning.context]
-  const contextChars = `${AI_CONTEXT_BUDGETS[tuning.context] / 10000} 万字`
+  const contextChars = formatContextBudgetChars(AI_CONTEXT_BUDGETS[tuning.context])
   const tierLabel = { standard: '标准（已关闭 Fast）', fast: 'Fast 快速', auto: '跟随 Codex' }[
     tuning.serviceTier
   ]
@@ -757,6 +710,12 @@ type TurnState = {
   agent: boolean
   runtime: 'builtin' | ExternalAgentRuntimeId
   usedSkill?: string
+  /** 本轮使用的上下文级别（保存到助手消息，用于下一轮追问延续与展示）。 */
+  contextLevel?: 'none' | 'brief' | 'full'
+  /** Codex 线程键（仅 runtime=codex 且非重新生成时提供）：相同键复用线程，只发 deltaPrompt。 */
+  threadKey?: string
+  /** 复用线程时的增量内容（新一轮提问 + 本轮可变上下文）。 */
+  deltaPrompt?: string
 }
 
 type ApprovalState = {
@@ -794,16 +753,28 @@ function writeAgentMode(value: boolean): void {
   }
 }
 
+/** 图表自动截页开关（默认关；只有显式写入 '1' 才开启）。 */
+function readFigureAutoCapture(): boolean {
+  try {
+    return window.localStorage.getItem(FIGURE_AUTO_CAPTURE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeFigureAutoCapture(value: boolean): void {
+  try {
+    window.localStorage.setItem(FIGURE_AUTO_CAPTURE_KEY, value ? '1' : '0')
+  } catch {
+    // 忽略
+  }
+}
+
 function citedPage(content: string): number | null {
   const match = /\[p\.(\d+)/i.exec(content || '')
   if (!match) return null
   const page = Number(match[1])
   return Number.isFinite(page) && page >= 1 ? Math.floor(page) : null
-}
-
-function formatTokenCount(value: number): string {
-  if (!Number.isFinite(value) || value < 0) return '0'
-  return Math.round(value).toLocaleString('en-US')
 }
 
 function formatUsageTitle(usage?: ExternalAgentUsage): string {
@@ -970,6 +941,10 @@ export default function AiAssistantPanel({
   tuningRef.current = tuning
   const [tuningMenuOpen, setTuningMenuOpen] = useState(false)
   const tuningMenuRef = useRef<HTMLSpanElement | null>(null)
+  /** 图表自动截页开关：默认关（命中图表意图只做图表标题/上下文文字解读），开启后才自动截取整页 JPEG。 */
+  const [figureAuto, setFigureAuto] = useState(() => readFigureAutoCapture())
+  const figureAutoRef = useRef(figureAuto)
+  figureAutoRef.current = figureAuto
   const [messages, setMessages] = useState<AiChatItem[]>(() => {
     const activeId = getActiveConversationId(scope)
     return activeId ? loadConversationById(scope, activeId) : []
@@ -1031,6 +1006,18 @@ export default function AiAssistantPanel({
   scopeRef.current = scope
   const convIdRef = useRef<string | null>(convId)
   convIdRef.current = convId
+  /** 上一轮实际使用的上下文级别：追问时延续，避免「为什么？」这类追问被当成通用问答。 */
+  const lastLevelRef = useRef<ContextPlan['level'] | null>(
+    (() => {
+      const activeId = getActiveConversationId(scope)
+      const stored = activeId ? loadConversationById(scope, activeId) : []
+      for (let index = stored.length - 1; index >= 0; index -= 1) {
+        const level = stored[index]?.contextLevel
+        if (level === 'none' || level === 'brief' || level === 'full') return level
+      }
+      return null
+    })()
+  )
 
   const contextRef = useRef<PaperContext | null>(null)
   const contextPromiseRef = useRef<Promise<PaperContext | null> | null>(null)
@@ -1137,6 +1124,13 @@ export default function AiAssistantPanel({
     setConvId(activeId)
     messagesRef.current = stored
     setMessages(stored)
+    lastLevelRef.current = (() => {
+      for (let index = stored.length - 1; index >= 0; index -= 1) {
+        const level = stored[index]?.contextLevel
+        if (level === 'none' || level === 'brief' || level === 'full') return level
+      }
+      return null
+    })()
     setInput('')
     setActiveSkill(null)
     setExtras([])
@@ -1232,6 +1226,21 @@ export default function AiAssistantPanel({
       window.removeEventListener('citeweave:ai-tuning-changed', load)
     }
   }, [])
+
+  /** 更新图表自动截页开关：写入本地存储并给出提示（默认关闭，避免每次图表提问都附带整页截图消耗额度）。 */
+  const updateFigureAuto = useCallback(
+    (value: boolean) => {
+      setFigureAuto(value)
+      figureAutoRef.current = value
+      writeFigureAutoCapture(value)
+      showNotice(
+        value
+          ? '已开启图表自动截页：命中图表意图会自动附带整页截图（更耗额度）'
+          : '已关闭图表自动截页：图表问题只用标题与上下文文字解读'
+      )
+    },
+    [showNotice]
+  )
 
   /** 更新额度调节：先本地生效（当前面板立即使用），同时写入主进程供后续所有调用使用。 */
   const updateTuning = useCallback((patch: Partial<AiTuning>) => {
@@ -1524,6 +1533,8 @@ export default function AiAssistantPanel({
             runtime: turn.runtime,
             ...(readAgentModel() ? { model: readAgentModel() } : {}),
             prompt: promptBody,
+            ...(turn.threadKey ? { threadKey: turn.threadKey } : {}),
+            ...(turn.deltaPrompt ? { deltaPrompt: turn.deltaPrompt } : {}),
             ...(toolSpecs && toolSpecs.length > 0 ? { toolSpecs } : {})
           })
           .then((result) => {
@@ -1821,6 +1832,7 @@ export default function AiAssistantPanel({
         updateMessage(msgId, (message) => ({
           ...message,
           content: rawContent,
+          ...(turn?.contextLevel ? { contextLevel: turn.contextLevel } : {}),
           ...(event.usage ? { usage: event.usage } : {})
         }))
         turnRef.current = null
@@ -1910,7 +1922,7 @@ export default function AiAssistantPanel({
       text: string,
       assistantId: string,
       baseMessages: AiChatItem[],
-      options?: { images?: Array<{ name: string; dataUrl: string }> }
+      options?: { images?: Array<{ name: string; dataUrl: string }>; freshThread?: boolean }
     ) => {
       const currentRuntime = readAgentRuntime()
       const cfg = readAiChatConfig()
@@ -1925,21 +1937,63 @@ export default function AiAssistantPanel({
       }
       stickRef.current = true
       setNotice('')
-      const contextLoading = loadPaperContext()
-      const context = await Promise.race([
-        contextLoading,
-        new Promise<null>((resolve) => {
-          window.setTimeout(() => resolve(null), 25000)
-        })
-      ])
-      if (!context) {
-        showNotice('读取论文全文较慢（可能正在进行解析/OCR），本次回答先不等待，可稍后重新提问以获得全文上下文')
-      }
-      const pages = context?.pages ?? []
-      const mineruMarkdown = context?.mineruMarkdown
       const useAgent = agentOnRef.current
       const skill = skillRef.current
       const pendingImages = options?.images ?? []
+      const paperNow = paperRef.current
+      const hasSelectedPaper = Boolean(paperNow.recordId && paperNow.recordId !== 'workspace')
+      // 文献库：工作区传入的完整列表优先；阅读器 / 文章编辑页没有传参时读全局快照（默认覆盖整个文献库）
+      const library =
+        libraryItemsRef.current.length > 0 ? libraryItemsRef.current : getLibrarySnapshot()
+      const tuningNow = tuningRef.current
+      const contextBudget =
+        AI_CONTEXT_BUDGETS[tuningNow.context] ?? AI_CONTEXT_BUDGETS.standard
+      const extraContextBudget =
+        AI_EXTRA_CONTEXT_BUDGETS[tuningNow.context] ?? AI_EXTRA_CONTEXT_BUDGETS.standard
+      const libraryIndexBudget =
+        AI_LIBRARY_INDEX_BUDGETS[tuningNow.context] ?? AI_LIBRARY_INDEX_BUDGETS.standard
+      const relatedBudget =
+        AI_RELATED_LIBRARY_BUDGETS[tuningNow.context] ?? AI_RELATED_LIBRARY_BUDGETS.standard
+
+      // 本轮上下文级别：问候 / 通用问答不附文献正文与文献库索引；通用知识只附摘要；涉及文献/文献库才全量
+      const priorMessages = baseMessages.filter(
+        (item) => item.content.trim().length > 0 && !item.error
+      )
+      const hasConversationHistory =
+        priorMessages.filter((item) => item.role === 'user').length > 1
+      const plan = resolveContextPlan({
+        question: text,
+        hasPaper: hasSelectedPaper,
+        workspaceMode,
+        libraryCount: library.length,
+        hasHistory: hasConversationHistory,
+        lastLevel: lastLevelRef.current,
+        ...(paperNow.title ? { paperTitle: paperNow.title } : {}),
+        ...(paperNow.abstract ? { paperAbstract: paperNow.abstract } : {})
+      })
+      lastLevelRef.current = plan.level
+
+      let pages: string[] = []
+      let mineruMarkdown: string | undefined
+      if (plan.includePaperBody) {
+        const contextLoading = loadPaperContext()
+        const context = await Promise.race([
+          contextLoading,
+          new Promise<null>((resolve) => {
+            window.setTimeout(() => resolve(null), 25000)
+          })
+        ])
+        if (!context) {
+          showNotice('读取论文全文较慢（可能正在进行解析/OCR），本次回答先不等待，可稍后重新提问以获得全文上下文')
+        }
+        pages = context?.pages ?? []
+        mineruMarkdown = context?.mineruMarkdown
+      }
+      if (plan.level === 'none') {
+        showNotice('本轮按通用问答处理，未附带文献正文与文献库内容（省额度）')
+      } else if (plan.level === 'brief') {
+        showNotice('本轮只附带文献标题与摘要，未附带正文（省额度）')
+      }
 
       // 「找文献」意图：自动检索本地文献库与在线学术数据库，把候选注入系统提示词。
       // 开启 Agent 模式时可直接调用 search_library / search_literature 工具，无需预取。
@@ -1954,7 +2008,7 @@ export default function AiAssistantPanel({
           : '顶刊/顶会'
         : ''
       if (litQuery && !useAgent) {
-        const localMatches = searchAgentLibrary(libraryItemsRef.current, litQuery, 6)
+        const localMatches = searchAgentLibrary(library, litQuery, 6)
         const sections: string[] = []
         if (localMatches.length > 0) {
           sections.push(
@@ -1996,14 +2050,17 @@ export default function AiAssistantPanel({
       }
 
       // 「画图/图表理解」意图：提问涉及论文中的图/表时自动触发（无需按钮）。
-      // 内置模型：自动截取图表所在页/当前页作为图片附件；外部 CLI 或无法截取时：回退为图表标题与上下文解读。
+      // 默认关闭自动截页：只注入自动提取的图表标题/上下文文字（figureBlock），不额外附带整页截图以省额度；
+      // 用户在「额度调节 → 图表自动截页」显式开启后，内置模型才会自动截取图表所在页 JPEG 作为图片附件。
+      // 外部 CLI 运行时本来就不支持图片，始终只走文字解读。
       let figureBlock = ''
       let autoFigureImages: Array<{ name: string; dataUrl: string }> = []
       let capturedFigurePages: number[] = []
-      if (detectFigureIntent(text)) {
+      if (plan.includePaperBody && detectFigureIntent(text)) {
         const targetPages = pickFigurePages(text, pages, pageRef.current || 1)
         const captions = extractFigureCaptions(pages, targetPages)
         if (
+          figureAutoRef.current &&
           currentRuntime === 'builtin' &&
           pendingImages.length === 0 &&
           typeof getPdfBytes === 'function' &&
@@ -2032,49 +2089,90 @@ export default function AiAssistantPanel({
         })
       }
 
-      // 额度调节：按「上下文档位」决定随提示词附带的文献正文与附加文献字符预算
-      const tuningNow = tuningRef.current
-      const contextBudget =
-        AI_CONTEXT_BUDGETS[tuningNow.context] ?? AI_CONTEXT_BUDGETS.standard
-      const extraContextBudget =
-        AI_EXTRA_CONTEXT_BUDGETS[tuningNow.context] ?? AI_EXTRA_CONTEXT_BUDGETS.standard
-      let systemPrompt = workspaceMode
-        ? buildWorkspaceSystemPrompt({
-            paper: paperRef.current,
-            pages,
-            ...(mineruMarkdown ? { mineruMarkdown } : {}),
-            query: text,
-            ...(literatureBlock ? { literatureBlock } : {}),
-            libraryCount: libraryItemsRef.current.length,
-            budget: contextBudget
-          })
-        : buildPaperSystemPrompt({
-            paper: paperRef.current,
-            pages,
-            ...(mineruMarkdown ? { mineruMarkdown } : {}),
-            extras: extrasRef.current,
-            query: text,
-            budget: contextBudget,
-            extraBudget: extraContextBudget
-          })
-      if (!workspaceMode && literatureBlock) {
-        systemPrompt += `\n\n${literatureBlock}`
-      }
-      if (figureBlock) {
-        systemPrompt += `\n\n${figureBlock}`
+      // 文献库索引（全部文献，稳定前缀）与自动带出的相关其他文献摘要（可变尾部）
+      const selectedId = hasSelectedPaper ? paperNow.recordId : ''
+      const libraryIndex =
+        plan.includeLibraryIndex && library.length > 0
+          ? buildLibraryIndexBlock(library, {
+              budget: libraryIndexBudget,
+              ...(selectedId ? { selectedId } : {})
+            })
+          : ''
+      const related =
+        plan.includeRelatedLibrary && library.length > 0
+          ? selectRelatedLibraryPapers(library, text, {
+              ...(selectedId ? { excludeId: selectedId } : {}),
+              budget: relatedBudget,
+              limit: 3
+            })
+          : { items: [], block: '' }
+
+      // 提示词拆分：稳定前缀（可缓存 / Codex 复用线程时不重传）+ 可变尾部（随本轮提问变化）
+      let stableSystem = ''
+      let promptVolatile = ''
+      if (plan.level === 'none') {
+        stableSystem = buildLightSystemPrompt({ workspaceMode })
+      } else if (plan.level === 'brief') {
+        stableSystem = buildBriefSystemPrompt({
+          paper: paperNow,
+          workspaceMode,
+          libraryCount: library.length
+        })
+      } else {
+        const parts = workspaceMode
+          ? buildWorkspacePromptParts({
+              paper: paperNow,
+              pages,
+              ...(mineruMarkdown ? { mineruMarkdown } : {}),
+              query: text,
+              ...(literatureBlock ? { literatureBlock } : {}),
+              libraryCount: library.length,
+              budget: contextBudget,
+              ...(libraryIndex ? { libraryIndex } : {}),
+              ...(related.block ? { relatedLibraryBlock: related.block } : {})
+            })
+          : buildPaperPromptParts({
+              paper: paperNow,
+              pages,
+              ...(mineruMarkdown ? { mineruMarkdown } : {}),
+              extras: extrasRef.current,
+              query: text,
+              budget: contextBudget,
+              extraBudget: extraContextBudget,
+              ...(libraryIndex ? { libraryIndex } : {}),
+              ...(related.block ? { relatedLibraryBlock: related.block } : {})
+            })
+        stableSystem = parts.system
+        promptVolatile = parts.volatile
       }
       if (useAgent) {
-        systemPrompt += `\n${buildAgentSystemPrompt(skill?.id, {
+        stableSystem += `\n${buildAgentSystemPrompt(skill?.id, {
           nativeTools: currentRuntime === 'codex'
         })}`
       }
       const customPrompt = readCustomPrompt()
       if (customPrompt.trim()) {
-        systemPrompt += `\n\n【用户自定义提示词】\n${customPrompt}`
+        stableSystem += `\n\n【用户自定义提示词】\n${customPrompt}`
       }
-      const history = baseMessages
-        .filter((item) => item.content.trim().length > 0 && !item.error)
-        .slice(-MAX_HISTORY_MESSAGES)
+
+      // 可变尾部：检索到的文献候选、图表说明等；排在稳定前缀之后（放进本轮用户消息）
+      const volatileParts: string[] = []
+      if (promptVolatile) volatileParts.push(promptVolatile)
+      if (!workspaceMode && literatureBlock) volatileParts.push(literatureBlock)
+      if (figureBlock) volatileParts.push(figureBlock)
+      const volatileText = volatileParts.join('\n\n')
+
+      // 历史 6 条（原 12 条），且旧回答/旧提问只发截断后的副本（界面与存储里的消息不变），避免每轮重发长历史
+      const history = clipHistoryMessages(priorMessages.slice(-MAX_HISTORY_MESSAGES))
+      // 超出窗口的更早提问压成简短清单（只保留问过什么），延续跨轮记忆又几乎不耗 token
+      const earlierDigest = buildEarlierQuestionsDigest(baseMessages, MAX_HISTORY_MESSAGES)
+
+      const composeUserTurn = (prefix: string, question: string): string =>
+        prefix ? `${prefix}\n\n${question}` : question
+      const lastUserContent = composeUserTurn(
+        [volatileText, earlierDigest].filter(Boolean).join('\n\n'),
+        text
+      )
       const imageParts: AiChatContentPart[] = [...pendingImages, ...autoFigureImages].map(
         (image) => ({
           type: 'image_url',
@@ -2085,18 +2183,34 @@ export default function AiAssistantPanel({
         showNotice('外部 CLI 运行时（Codex / Claude / Gemini）不支持图片，图片仅在内置模型生效')
       }
       const llmMessages: LlmMessage[] = [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: stableSystem },
         ...history.map((item, index): LlmMessage => {
           const lastUser = item.role === 'user' && index === history.length - 1
+          const content = lastUser ? lastUserContent : item.content
           return {
             role: item.role,
             content:
               lastUser && imageParts.length > 0
-                ? [{ type: 'text', text: item.content }, ...imageParts]
-                : item.content
+                ? [{ type: 'text', text: content }, ...imageParts]
+                : content
           }
         })
       ]
+
+      // Codex 线程复用：同一对话 + 同一稳定提示词前缀下复用 Codex 线程，本轮只发增量（新提问 + 可变上下文）
+      const modelNow = readAgentModel()
+      const threadKey =
+        currentRuntime === 'codex' && !options?.freshThread
+          ? buildThreadKey({
+              scope,
+              conversationId: convIdRef.current,
+              runtime: currentRuntime,
+              model: modelNow || '',
+              agent: useAgent,
+              stableSystem
+            })
+          : undefined
+      const deltaPrompt = threadKey ? composeUserTurn(volatileText, text) : undefined
 
       const turn: TurnState = {
         assistantId,
@@ -2104,8 +2218,12 @@ export default function AiAssistantPanel({
         round: 0,
         agent: useAgent,
         runtime: currentRuntime,
-        ...(skill && useAgent ? { usedSkill: skill.id } : {})
+        contextLevel: plan.level,
+        ...(skill && useAgent ? { usedSkill: skill.id } : {}),
+        ...(threadKey ? { threadKey } : {}),
+        ...(deltaPrompt ? { deltaPrompt } : {})
       }
+      updateMessage(assistantId, (message) => ({ ...message, contextLevel: plan.level }))
       setStreamForMessage(assistantId, llmMessages, turn)
     },
     [getPdfBytes, loadPaperContext, setStreamForMessage, showNotice, updateMessage]
@@ -2259,7 +2377,7 @@ export default function AiAssistantPanel({
       persistMessages(next)
       stickRef.current = true
       setNotice('')
-      await generateAnswer(prevUser.content, message.id, base)
+      await generateAnswer(prevUser.content, message.id, base, { freshThread: true })
     },
     [generateAnswer, persistMessages, showNotice]
   )
@@ -2333,6 +2451,7 @@ export default function AiAssistantPanel({
       if (next.length === 0) {
         messagesRef.current = []
         setMessages([])
+        lastLevelRef.current = null
         if (convIdRef.current) {
           const nextActive = deleteConversation(scope, convIdRef.current)
           convIdRef.current = nextActive
@@ -2391,7 +2510,7 @@ export default function AiAssistantPanel({
       persistMessages(next)
       stickRef.current = true
       setNotice('')
-      await generateAnswer(nextText, assistantId, base)
+      await generateAnswer(nextText, assistantId, base, { freshThread: true })
     },
     [editDraft, generateAnswer, persistMessages, showNotice]
   )
@@ -2417,6 +2536,7 @@ export default function AiAssistantPanel({
     setActiveConversation(scope, null)
     convIdRef.current = null
     setConvId(null)
+    lastLevelRef.current = null
     messagesRef.current = []
     setMessages([])
     setInput('')
@@ -2439,6 +2559,13 @@ export default function AiAssistantPanel({
     setConvId(id)
     messagesRef.current = stored
     setMessages(stored)
+    lastLevelRef.current = (() => {
+      for (let index = stored.length - 1; index >= 0; index -= 1) {
+        const level = stored[index]?.contextLevel
+        if (level === 'none' || level === 'brief' || level === 'full') return level
+      }
+      return null
+    })()
     setApproval(null)
     setActiveMsgId(null)
     setEditingId(null)
@@ -2561,6 +2688,11 @@ export default function AiAssistantPanel({
   }
 
   // 额度文案（Codex）：替换原先的工作区模式占位文案
+  /** 本会话累计 token：对当前对话消息里已保存的 usage 求和（没有 usage 时不显示）。 */
+  const sessionUsage = useMemo(() => sumUsage(messages), [messages])
+  const sessionUsageText = sessionUsage.hasUsage ? formatSessionUsage(sessionUsage) : ''
+  const sessionUsageTitle = sessionUsage.hasUsage ? formatSessionUsageTitle(sessionUsage) : ''
+
   const quotaStatus = useMemo(() => {
     if (runtime !== 'codex') return ''
     if (!quota) return '额度读取中…'
@@ -3332,7 +3464,7 @@ export default function AiAssistantPanel({
                       : '直接说出需求即可，例如「帮我找几篇关于……的文献」「整理一下笔记」「生成一个笔记模板」；也可以先在上方文献库或文章库中选中一篇，再针对它提问。'
                     : isArticlePaper
                       ? '可以让我总结全文、解释或翻译选中文字，也可以直接追问细节；回答可保存到左侧「思维导图」或「批注」，还能一键整理成大纲。'
-                      : '可以让我总结全文、解释或翻译选中文字，直接问「图2是什么意思」会自动截取对应页面看图解读；回答可保存到左侧「笔记」或「批注」，页码引用可点击跳回原文。'}
+                      : '可以让我总结全文、解释或翻译选中文字，直接问「图2是什么意思」会依据图表标题与上下文解读（在右上角「额度调节 → 图表自动截页」开启后才会自动附上整页截图看图）；回答可保存到左侧「笔记」或「批注」，页码引用可点击跳回原文。'}
                 </p>
               </div>
             )}
@@ -3677,6 +3809,16 @@ export default function AiAssistantPanel({
                             )}
                           </div>
                         )}
+                      {message.contextLevel === 'none' || message.contextLevel === 'brief' ? (
+                        <div
+                          className="cw-ai-msg-context"
+                          title="AI 会按提问自动决定上下文：问候、通用问答不带文献；通用常识只带标题与摘要；涉及当前文献或文献库时才附正文与全部文献索引。"
+                        >
+                          {message.contextLevel === 'none'
+                            ? '本轮未附带文献上下文（省额度）'
+                            : '本轮仅附带文献标题与摘要（省额度）'}
+                        </div>
+                      ) : null}
                       {message.usage && (
                         <div className="cw-ai-msg-usage" title={formatUsageTitle(message.usage)}>
                           {formatUsageText(message.usage)}
@@ -3693,6 +3835,12 @@ export default function AiAssistantPanel({
               </div>
             ))}
           </div>
+
+          {sessionUsageText && (
+            <div className="cw-ai-session-usage" title={sessionUsageTitle}>
+              {sessionUsageText}
+            </div>
+          )}
 
           {selected && (
             <div className="cw-ai-selection" onMouseDown={(event) => event.preventDefault()}>
@@ -3931,7 +4079,7 @@ export default function AiAssistantPanel({
                       <div
                         className="cw-ai-tune-title"
                         title={
-                          `每条提问都会把当前文献正文（最多约 ${AI_CONTEXT_BUDGETS[tuning.context] / 10000} 万字）重新附带给 AI，选「省额度」可少传正文，回答仍会按问题优先保留相关页。` +
+                          `AI 按提问自动决定上下文（省额度）：问候与通用问答不带文献，通用常识只带标题与摘要，涉及当前文献或文献库时才附带稳定正文（最多约 ${formatContextBudgetChars(AI_CONTEXT_BUDGETS[tuning.context])}）和文献库全部文献索引（最多约 ${formatContextBudgetChars(AI_LIBRARY_INDEX_BUDGETS[tuning.context])}），同一对话内 Codex 复用线程只发本轮增量、不重复上传。` +
                           (runtime === 'codex'
                             ? ''
                             : '\n服务档位与推理强度只对 Codex CLI 运行时生效；当前运行时仅应用上下文档位。')
@@ -3949,6 +4097,29 @@ export default function AiAssistantPanel({
                             className={`cw-ai-tune-option ${tuning.context === option.id ? 'active' : ''}`}
                             title={`${option.label}：随提示词附带的正文最多 ${option.note}`}
                             onClick={() => updateTuning({ context: option.id })}
+                          >
+                            <span className="cw-ai-tune-option-label">{option.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="cw-ai-tune-section">
+                      <div
+                        className="cw-ai-tune-title"
+                        title="默认关闭：提问涉及图表时只附带自动提取的图表标题与页面上下文文字；开启后，内置模型命中图表意图会自动截取图表所在页的整页 JPEG 作为图片附件（更耗额度；外部 CLI 运行时始终不支持传图）。"
+                      >
+                        图表自动截页
+                      </div>
+                      <div className="cw-ai-tune-options" role="group" aria-label="图表自动截页">
+                        {TUNING_FIGURE_AUTO_OPTIONS.map((option) => (
+                          <button
+                            key={option.id ? 'on' : 'off'}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={figureAuto === option.id}
+                            className={`cw-ai-tune-option ${figureAuto === option.id ? 'active' : ''}`}
+                            title={`${option.label}：${option.note}`}
+                            onClick={() => updateFigureAuto(option.id)}
                           >
                             <span className="cw-ai-tune-option-label">{option.label}</span>
                           </button>

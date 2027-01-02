@@ -4,7 +4,8 @@
  *   避免每次请求重新启动 CLI（约节省 5–8 秒冷启动）；
  * - 通过 `item/agentMessage/delta` 做 token 级流式输出，`thread/tokenUsage/updated`
  *   回传本轮 token 用量，`turn/completed` 结束；
- * - 每个回合使用一个全新线程（与历史完整提示词配合，避免上下文重复）；
+ * - 带 threadKey 的连续对话复用同一个常驻线程，后续只发 deltaPrompt（不重传系统提示与历史）；
+ *   不带 threadKey（重新生成 / 其它运行场景）仍用一次性临时线程 + 完整提示词；
  * - 任何初始化/建线程失败都回调 fallback，由调用方回退到 `codex exec`。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -64,6 +65,19 @@ type PendingToolCall = {
   turn: ActiveTurn
 }
 
+/** 复用的 Codex 常驻线程记录（同一段对话连续提问时只发增量，不重传系统提示与历史）。 */
+type PersistentThread = {
+  threadId: string
+  /** 创建线程时注册的工具集指纹；不一致时不能复用。 */
+  toolSpecsKey: string
+  lastUsed: number
+  /** 线程累计 token 用量（用于把 total 换算成本回合增量）。 */
+  usageTotal?: ExternalAgentUsage
+}
+
+/** 最多保留的常驻线程数（超出按最久未用淘汰）。 */
+const MAX_PERSISTENT_THREADS = 8
+
 type ServerState = {
   bin: string
   /** 启动该进程时使用的系统代理地址（用于系统代理切换后自动重启进程） */
@@ -88,6 +102,10 @@ type ServerState = {
   lastToolSpecs: ExternalAgentToolSpec[]
   turnsByThread: Map<string, ActiveTurn>
   turnsById: Map<string, ActiveTurn>
+  /** threadKey → 常驻线程（复用线程时保留上下文，不重传历史）。 */
+  persistentThreads: Map<string, PersistentThread>
+  /** threadId → 常驻线程（按线程查工具指纹与累计用量）。 */
+  persistentByThreadId: Map<string, PersistentThread>
 }
 
 let state: ServerState | null = null
@@ -151,10 +169,7 @@ function emitTurn(turn: ActiveTurn, event: ExternalAgentEvent): void {
   if (!turn.sender.isDestroyed()) turn.sender.send('ai:external-agent-event', event)
 }
 
-function mapUsage(raw: any): ExternalAgentUsage | undefined {
-  if (!raw || typeof raw !== 'object') return undefined
-  // 每个回合线程都是全新的：total 即本回合累计（含多轮工具调用）
-  const source = raw.total && typeof raw.total === 'object' ? raw.total : raw.last
+function readUsageFields(source: any): ExternalAgentUsage | undefined {
   if (!source || typeof source !== 'object') return undefined
   const num = (value: unknown): number | undefined =>
     typeof value === 'number' && Number.isFinite(value) ? value : undefined
@@ -170,6 +185,57 @@ function mapUsage(raw: any): ExternalAgentUsage | undefined {
   if (cached !== undefined) usage.cachedInputTokens = cached
   if (reasoning !== undefined) usage.reasoningOutputTokens = reasoning
   return Object.keys(usage).length > 0 ? usage : undefined
+}
+
+/**
+ * 把 tokenUsage 换算成本回合用量：
+ * - 新线程（临时线程）：total 即本回合累计；
+ * - 复用线程：total 是整个线程累计，需要减去基准 usageBase 得到本回合增量。
+ */
+function mapUsage(raw: any, usageBase?: ExternalAgentUsage): ExternalAgentUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const hasTotal = Boolean(raw.total && typeof raw.total === 'object')
+  const source = hasTotal ? raw.total : raw.last
+  const usage = readUsageFields(source)
+  if (!usage) return undefined
+  if (!usageBase || !hasTotal) return usage
+  const diff: ExternalAgentUsage = {}
+  const keys: Array<keyof ExternalAgentUsage> = [
+    'inputTokens',
+    'outputTokens',
+    'totalTokens',
+    'cachedInputTokens',
+    'reasoningOutputTokens'
+  ]
+  for (const key of keys) {
+    const current = usage[key]
+    if (current === undefined) continue
+    const base = usageBase[key] || 0
+    diff[key] = Math.max(0, current - base)
+  }
+  return Object.keys(diff).length > 0 ? diff : undefined
+}
+
+function addUsage(
+  current: ExternalAgentUsage | undefined,
+  delta: ExternalAgentUsage | undefined
+): ExternalAgentUsage | undefined {
+  if (!delta) return current
+  if (!current) return { ...delta }
+  const next: ExternalAgentUsage = { ...current }
+  const keys: Array<keyof ExternalAgentUsage> = [
+    'inputTokens',
+    'outputTokens',
+    'totalTokens',
+    'cachedInputTokens',
+    'reasoningOutputTokens'
+  ]
+  for (const key of keys) {
+    const value = delta[key]
+    if (value === undefined) continue
+    next[key] = (next[key] || 0) + value
+  }
+  return next
 }
 
 function applyRateLimits(raw: any): void {
@@ -390,10 +456,22 @@ function handleMessage(s: ServerState, message: RpcMessage): void {
     return
   }
   if (method === 'thread/tokenUsage/updated') {
-    const turn = s.turnsByThread.get(String(params.threadId || ''))
+    const threadId = String(params.threadId || '')
+    const turn = s.turnsByThread.get(threadId)
     if (turn) {
-      const usage = mapUsage(params.tokenUsage)
-      if (usage) turn.usage = usage
+      const entry = s.persistentByThreadId.get(threadId)
+      if (entry) {
+        // 复用线程：total 是线程累计，换算成本回合增量并累加（一个回合可能有多次模型调用）
+        const delta = mapUsage(params.tokenUsage, entry.usageTotal)
+        if (delta) turn.usage = addUsage(turn.usage, delta)
+        if (params.tokenUsage?.total) {
+          const snapshot = readUsageFields(params.tokenUsage.total)
+          if (snapshot) entry.usageTotal = snapshot
+        }
+      } else {
+        const usage = mapUsage(params.tokenUsage)
+        if (usage) turn.usage = usage
+      }
     }
     return
   }
@@ -484,7 +562,9 @@ function attachServer(
     standby: null,
     lastToolSpecs: [],
     turnsByThread: new Map(),
-    turnsById: new Map()
+    turnsById: new Map(),
+    persistentThreads: new Map(),
+    persistentByThreadId: new Map()
   }
 
   child.stdout?.on('data', (chunk: Buffer) => {
@@ -609,7 +689,8 @@ function closeServer(s: ServerState): void {
 
 async function createThread(
   s: ServerState,
-  toolSpecs: ExternalAgentToolSpec[] = []
+  toolSpecs: ExternalAgentToolSpec[] = [],
+  ephemeral = true
 ): Promise<string> {
   const result = await rpc(
     s,
@@ -618,13 +699,45 @@ async function createThread(
       cwd: s.workDir,
       approvalPolicy: 'never',
       sandbox: 'read-only',
-      ephemeral: true,
+      ...(ephemeral ? { ephemeral: true } : {}),
       ...(toolSpecs.length > 0 ? { dynamicTools: toolSpecs } : {})
     },
     20000
   )
   const threadId = typeof result?.thread?.id === 'string' ? result.thread.id : ''
   if (!threadId) throw codexError('Codex 未返回会话 id')
+  return threadId
+}
+
+/** 淘汰最久未用的常驻线程（正在运行的线程不淘汰）。 */
+function prunePersistentThreads(s: ServerState): void {
+  if (s.persistentThreads.size <= MAX_PERSISTENT_THREADS) return
+  const candidates = [...s.persistentThreads.entries()]
+    .filter(([, entry]) => !s.turnsByThread.has(entry.threadId))
+    .sort((a, b) => a[1].lastUsed - b[1].lastUsed)
+  while (s.persistentThreads.size > MAX_PERSISTENT_THREADS && candidates.length > 0) {
+    const [key, entry] = candidates.shift() as [string, PersistentThread]
+    s.persistentThreads.delete(key)
+    s.persistentByThreadId.delete(entry.threadId)
+  }
+}
+
+/** 为一个对话线程键新建常驻线程（不设 ephemeral，线程在本进程生命周期内保留上下文）。 */
+async function createPersistentThread(
+  s: ServerState,
+  threadKey: string,
+  toolSpecs: ExternalAgentToolSpec[],
+  specsKey: string
+): Promise<string> {
+  const threadId = await createThread(s, toolSpecs, false)
+  const entry: PersistentThread = {
+    threadId,
+    toolSpecsKey: specsKey,
+    lastUsed: Date.now()
+  }
+  s.persistentThreads.set(threadKey, entry)
+  s.persistentByThreadId.set(threadId, entry)
+  prunePersistentThreads(s)
   return threadId
 }
 
@@ -717,22 +830,77 @@ export type CodexAppServerTurnOptions = {
   fallback: () => void
 }
 
-/** 用 app-server 执行一个对话回合；失败且尚未产生内容时回退到 exec。 */
+/** 在指定线程上开始一个回合；返回回合 id（没有则视为异步处理）。 */
+async function startCodexTurn(
+  s: ServerState,
+  turn: ActiveTurn,
+  inputText: string,
+  model?: string
+): Promise<void> {
+  const response = await rpc(
+    s,
+    'turn/start',
+    {
+      threadId: turn.threadId,
+      input: [{ type: 'text', text: inputText, text_elements: [] }],
+      ...(typeof model === 'string' && model.trim() ? { model: model.trim() } : {})
+    },
+    20000
+  )
+  const turnId = typeof response?.turn?.id === 'string' ? response.turn.id : ''
+  if (turnId) {
+    turn.turnId = turnId
+    s.turnsById.set(turnId, turn)
+    if (turn.aborted) void interruptTurn(s, turn)
+  }
+}
+
+/**
+ * 用 app-server 执行一个对话回合；失败且尚未产生内容时回退到 exec。
+ * - 带 threadKey：同一对话复用常驻线程，复用成功时只发送 deltaPrompt；线程失效时自动新建线程并用完整 prompt 重试一次；
+ * - 不带 threadKey：沿用一次性临时线程 + 完整 prompt。
+ */
 export function runCodexAppServerTurn(options: CodexAppServerTurnOptions): void {
   const { bin, sender, payload, fallback } = options
   const requestId = payload.requestId
   const prompt = typeof payload.prompt === 'string' ? payload.prompt : ''
+  const threadKey =
+    typeof payload.threadKey === 'string' && payload.threadKey.trim()
+      ? payload.threadKey.trim()
+      : ''
+  const deltaPrompt =
+    typeof payload.deltaPrompt === 'string' && payload.deltaPrompt.trim()
+      ? payload.deltaPrompt
+      : ''
+  const toolSpecs = Array.isArray(payload.toolSpecs) ? payload.toolSpecs : []
+  const specsKey = toolSpecsKey(toolSpecs)
+
   void (async () => {
     let s: ServerState
-    let threadId: string
+    let threadId = ''
+    let reuseThread = false
     try {
       s = await ensureServer(bin)
-      threadId = await claimThread(
-        s,
-        Array.isArray(payload.toolSpecs) && payload.toolSpecs.length > 0
-          ? payload.toolSpecs
-          : []
-      )
+      if (threadKey) {
+        const existing = s.persistentThreads.get(threadKey)
+        if (
+          existing &&
+          existing.toolSpecsKey === specsKey &&
+          !s.turnsByThread.has(existing.threadId)
+        ) {
+          threadId = existing.threadId
+          existing.lastUsed = Date.now()
+          reuseThread = true
+        } else {
+          if (existing) {
+            s.persistentThreads.delete(threadKey)
+            s.persistentByThreadId.delete(existing.threadId)
+          }
+          threadId = await createPersistentThread(s, threadKey, toolSpecs, specsKey)
+        }
+      } else {
+        threadId = await claimThread(s, toolSpecs)
+      }
     } catch (error) {
       console.warn(
         '[CiteWeave AI] Codex app-server 不可用，回退 codex exec：',
@@ -754,7 +922,11 @@ export function runCodexAppServerTurn(options: CodexAppServerTurnOptions): void 
       timeout: null,
       callIds: new Set()
     }
-    s.turnsByThread.set(threadId, turn)
+    const registerTurn = (id: string): void => {
+      turn.threadId = id
+      s.turnsByThread.set(id, turn)
+    }
+    registerTurn(threadId)
     turn.onDestroyed = () => {
       turn.aborted = true
       void interruptTurn(s, turn)
@@ -775,26 +947,41 @@ export function runCodexAppServerTurn(options: CodexAppServerTurnOptions): void 
     }, TURN_TIMEOUT_MS)
 
     try {
-      const response = await rpc(
+      await startCodexTurn(
         s,
-        'turn/start',
-        {
-          threadId,
-          input: [{ type: 'text', text: prompt, text_elements: [] }],
-          ...(typeof payload.model === 'string' && payload.model.trim()
-            ? { model: payload.model.trim() }
-            : {})
-        },
-        20000
+        turn,
+        reuseThread && deltaPrompt ? deltaPrompt : prompt,
+        payload.model
       )
-      const turnId = typeof response?.turn?.id === 'string' ? response.turn.id : ''
-      if (turnId) {
-        turn.turnId = turnId
-        s.turnsById.set(turnId, turn)
-        if (turn.aborted) void interruptTurn(s, turn)
-      }
+      return
     } catch (error) {
-      s.turnsByThread.delete(threadId)
+      s.turnsByThread.delete(turn.threadId)
+      // 复用线程可能已在 Codex 侧失效（被压缩 / 回收）：丢弃它，新建线程用完整提示词重试一次
+      if (reuseThread && threadKey) {
+        s.persistentByThreadId.delete(threadId)
+        const record = s.persistentThreads.get(threadKey)
+        if (record && record.threadId === threadId) s.persistentThreads.delete(threadKey)
+        try {
+          const freshId = await createPersistentThread(s, threadKey, toolSpecs, specsKey)
+          registerTurn(freshId)
+          await startCodexTurn(s, turn, prompt, payload.model)
+          return
+        } catch (retryError) {
+          s.turnsByThread.delete(turn.threadId)
+          s.persistentThreads.delete(threadKey)
+          s.persistentByThreadId.delete(turn.threadId)
+          console.warn(
+            '[CiteWeave AI] Codex 复用线程失败且新建线程重试失败，回退 codex exec：',
+            retryError instanceof Error ? retryError.message : String(retryError)
+          )
+        }
+      } else {
+        // 回合尚未启动：交给 exec 回退
+        console.warn(
+          '[CiteWeave AI] Codex app-server 启动回合失败，回退 codex exec：',
+          error instanceof Error ? error.message : String(error)
+        )
+      }
       if (turn.timeout) clearTimeout(turn.timeout)
       if (turn.onDestroyed) {
         try {
@@ -803,11 +990,6 @@ export function runCodexAppServerTurn(options: CodexAppServerTurnOptions): void 
           // 忽略
         }
       }
-      // 回合尚未启动：交给 exec 回退
-      console.warn(
-        '[CiteWeave AI] Codex app-server 启动回合失败，回退 codex exec：',
-        error instanceof Error ? error.message : String(error)
-      )
       fallback()
     }
   })()

@@ -2930,8 +2930,7 @@
   box-sizing: border-box;
 }
 
-.cw-reader-translation-copy,
-.cw-reader-translation-highlight {
+.cw-reader-translation-copy {
   height: 27px;
   padding: 0 10px;
   border: 1px solid #cfcbe0;
@@ -2945,8 +2944,7 @@
   box-shadow: 0 1px 2px rgba(20, 20, 40, 0.06);
 }
 
-.cw-reader-translation-copy:hover,
-.cw-reader-translation-highlight:hover {
+.cw-reader-translation-copy:hover {
   border-color: #b9a6e8;
   background: #f4f0fd;
   color: #4c3a91;
@@ -6966,10 +6964,46 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 6px;
-  padding: 0 4px;
+  margin-top: 8px;
+  padding: 8px 2px 0;
+  border-top: 1px solid #efeef5;
   color: #9a9aa8;
   font-size: 10px;
+}
+
+.cw-quickask-annotate {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 1px solid #cdbcf2;
+  border-radius: 8px;
+  background: #f3eefe;
+  color: #4c3a91;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cw-quickask-annotate:hover:not(:disabled) {
+  border-color: #a98ee6;
+  background: #e9dffc;
+}
+
+.cw-quickask-annotate:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cw-quickask-annotate.is-done {
+  border-color: #b9d8c3;
+  background: #edf7f0;
+  color: #2f7a4a;
 }
 
 .cw-quickask-sync {

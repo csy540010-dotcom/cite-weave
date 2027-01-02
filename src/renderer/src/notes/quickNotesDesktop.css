@@ -1,0 +1,789 @@
+/* ==========================================================================
+   电脑端随记：内页与浮窗（在 quickNotes.css 之后加载，用更高优先级覆盖旧规则）
+   1. 标题并入正文 / 待办所在的圆角卡片：标题行 → 工具栏 → 正文，或 标题行 → 待办列表；
+   2. 待办清单：圆形勾选框、行内编辑、悬停 / 聚焦显示删除、紧凑进度、添加行置底。
+   ========================================================================== */
+
+/* ---------- 一、待办清单编辑区（随记内页与浮窗共用） ---------- */
+.cw-todo {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* 顶部一行紧凑进度：已完成 x / y · 进度条 · 百分比 ……… 清除已完成 */
+.cw-todo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 24px;
+}
+
+.cw-todo-count {
+  flex: none;
+  color: #6a6780;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cw-todo-bar {
+  flex: 1 1 auto;
+  min-width: 56px;
+  max-width: 180px;
+  height: 5px;
+  border-radius: 999px;
+  background: #eceaf6;
+  overflow: hidden;
+}
+
+.cw-todo-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8a7be6, #5b4cc2);
+  transition: width 0.2s ease;
+}
+
+.cw-todo-pct {
+  flex: none;
+  min-width: 30px;
+  color: #9a97ad;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-todo-clear {
+  flex: none;
+  margin-left: auto;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #7a76a0;
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.cw-todo-clear:hover {
+  background: #efedfb;
+  color: #4c38a0;
+}
+
+.cw-todo-clear:focus-visible {
+  outline: 2px solid rgba(107, 79, 160, 0.4);
+  outline-offset: 1px;
+}
+
+.cw-todo-list {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 待办行：无边框，悬停 / 聚焦时才有浅底，尽量降低视觉噪声 */
+.cw-todo-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 7px 8px;
+  border-radius: 9px;
+  transition: background 0.12s ease;
+}
+
+.cw-todo-item:hover,
+.cw-todo-item:focus-within {
+  background: #f7f6fc;
+}
+
+/* 圆形勾选框 */
+.cw-todo-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid #c9c4dd;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #ffffff;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.cw-todo-check:hover {
+  border-color: #8a7be6;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
+}
+
+.cw-todo-check:focus-visible {
+  outline: none;
+  border-color: #7b6ee0;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.22);
+}
+
+.cw-todo-check[aria-checked='true'] {
+  border-color: #6b5bd2;
+  background: #6b5bd2;
+}
+
+.cw-todo-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #2a3040;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.cw-todo-text::placeholder {
+  color: #b9bccb;
+}
+
+/* 已完成：置灰 + 删除线，顺序不变 */
+.cw-todo-item.is-done .cw-todo-text {
+  color: #9aa0b4;
+  text-decoration: line-through;
+  text-decoration-color: rgba(154, 160, 180, 0.75);
+}
+
+.cw-todo-item.is-done .cw-todo-check {
+  border-color: #b5aee0;
+  background: #b5aee0;
+}
+
+/* 删除按钮默认隐藏：悬停或聚焦该行、键盘聚焦按钮时才出现 */
+.cw-todo-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #b3b7c7;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.12s ease,
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.cw-todo-item:hover .cw-todo-del,
+.cw-todo-item:focus-within .cw-todo-del,
+.cw-todo-del:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cw-todo-del:hover {
+  background: #fdeaea;
+  color: #c0392b;
+}
+
+.cw-todo-del:focus-visible {
+  outline: 2px solid rgba(107, 79, 160, 0.4);
+  outline-offset: 1px;
+}
+
+/* 触屏 / 无悬停设备：删除按钮常显，保证可达 */
+@media (hover: none) {
+  .cw-todo-del {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 添加行：固定在列表末尾，与待办行同样的左侧缩进 */
+.cw-todo-add {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 7px 8px;
+  border-radius: 9px;
+  transition: background 0.12s ease;
+}
+
+.cw-todo-add:focus-within {
+  background: #f7f6fc;
+}
+
+.cw-todo-add-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: #b0acc8;
+}
+
+.cw-todo-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #2a3040;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.cw-todo-add-input::placeholder {
+  color: #b9bccb;
+}
+
+.cw-todo-add-btn {
+  flex: none;
+  height: 24px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: #6b5bd2;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.12s ease,
+    background 0.12s ease;
+}
+
+.cw-todo-add:hover .cw-todo-add-btn,
+.cw-todo-add:focus-within .cw-todo-add-btn,
+.cw-todo-add.has-value .cw-todo-add-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cw-todo-add-btn:hover:not(:disabled) {
+  background: #5b4cc2;
+}
+
+.cw-todo-add-btn:disabled {
+  background: #d7d2ee;
+  cursor: default;
+}
+
+/* ---------- 二、随记内页：标题 + 工具栏 + 正文 同一张卡片 ---------- */
+.cw-wnotes-card {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid #e6e3f1;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(28, 22, 60, 0.03),
+    0 18px 38px -30px rgba(58, 46, 132, 0.3);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.cw-wnotes-card:focus-within {
+  border-color: #d5cdee;
+  box-shadow:
+    0 1px 2px rgba(28, 22, 60, 0.03),
+    0 18px 40px -28px rgba(78, 62, 168, 0.32);
+}
+
+/* 卡片顶部标题行：无边框大字号输入 */
+.cw-wnotes-card .cw-notes-title {
+  flex: none;
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  padding: 22px 22px 6px;
+  border: 0;
+  border-radius: 15px 15px 0 0;
+  outline: none;
+  background: transparent;
+  color: #1f2430;
+  font-family: inherit;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.36;
+}
+
+.cw-wnotes-card .cw-notes-title::placeholder {
+  color: #c3c7d4;
+  font-weight: 600;
+}
+
+/* 正文区：工具栏紧贴标题下方，与正文同处卡片内，去掉独立边框 */
+.cw-wnotes-card .cw-notes-md {
+  display: flex;
+  flex: 1;
+  min-height: 360px;
+  flex-direction: column;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt {
+  flex: 1;
+  min-height: 0;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  margin: 0;
+  padding: 8px 18px;
+  border: 0;
+  border-top: 1px solid #f0eef7;
+  border-bottom: 1px solid #f0eef7;
+  border-radius: 0;
+  background: #fbfafd;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt-link-bar {
+  margin: 0;
+  padding: 8px 18px;
+  border: 0;
+  border-bottom: 1px solid #f0eef7;
+  border-radius: 0;
+  background: #fbfafd;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt-surface-wrap {
+  flex: 1;
+  min-height: 300px;
+  border: 0;
+  border-radius: 0 0 15px 15px;
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt-surface-wrap:focus-within {
+  box-shadow: none;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt-surface {
+  min-height: 300px;
+  padding: 16px 22px 30px;
+  font-size: 14.5px;
+  line-height: 1.85;
+}
+
+.cw-wnotes-card .cw-notes-md .cw-rt-placeholder {
+  top: 16px;
+  left: 22px;
+  right: 22px;
+}
+
+/* 内页待办：与标题左缘对齐（标题 22px，列表 14px + 行内 8px） */
+.cw-todo.cw-todo--page {
+  flex: 1;
+  min-height: 300px;
+}
+
+.cw-todo--page .cw-todo-head {
+  padding: 10px 22px 4px;
+}
+
+.cw-todo--page .cw-todo-list {
+  padding: 2px 14px 16px;
+}
+
+/* 「保存到 / 标签」收在卡片下方，去掉多余分隔线 */
+.cw-wnotes-editor-inner .cw-wnotes-editor-meta {
+  flex: none;
+  padding: 4px 4px 0;
+  border-bottom: 0;
+}
+
+/* ---------- 三、随记浮窗（#quick-note）：标题与正文 / 待办同处一张卡片 ---------- */
+.cw-qn-card {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid #e2e0ef;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.cw-qn-card:focus-within {
+  border-color: #c5bcee;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.1);
+}
+
+.cw-qn-card .cw-qn-title {
+  flex: none;
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  padding: 12px 14px 4px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: #1f2430;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.cw-qn-card .cw-qn-title:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.cw-qn-card .cw-qn-title::placeholder {
+  color: #a9adc0;
+  font-weight: 500;
+}
+
+.cw-qn-card .cw-qn-content {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 14px 14px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: #232838;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  resize: none;
+}
+
+.cw-qn-card .cw-qn-content:focus {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* 浮窗内的待办：更紧凑的字号与间距 */
+.cw-todo.cw-todo--qn {
+  padding: 2px 8px 8px;
+}
+
+.cw-todo--qn .cw-todo-head {
+  gap: 6px;
+  padding: 2px 6px 4px;
+}
+
+.cw-todo--qn .cw-todo-list {
+  padding: 0;
+}
+
+.cw-todo--qn .cw-todo-item,
+.cw-todo--qn .cw-todo-add {
+  gap: 8px;
+  padding: 6px 6px;
+}
+
+.cw-todo--qn .cw-todo-text,
+.cw-todo--qn .cw-todo-add-input {
+  font-size: 13px;
+}
+
+.cw-todo--qn .cw-todo-check {
+  width: 17px;
+  height: 17px;
+}
+
+.cw-todo--qn .cw-todo-bar {
+  max-width: 120px;
+}
+
+.cw-todo--qn .cw-todo-add-btn {
+  height: 22px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+/* ---------- 侧栏随记面板：文本 / 待办切换 + 待办草稿 ---------- */
+.cw-quicknote-compose .cw-quicknote-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 6px;
+  padding: 2px;
+  border: 1px solid #e2ddf2;
+  border-radius: 7px;
+  background: #f8f7fc;
+}
+
+.cw-quicknote-compose .cw-quicknote-kind-btn {
+  height: 20px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #6a6480;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cw-quicknote-compose .cw-quicknote-kind-btn:hover {
+  color: #4b3fa0;
+}
+
+.cw-quicknote-compose .cw-quicknote-kind-btn.is-active {
+  background: #ffffff;
+  color: #4c38a0;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(70, 56, 150, 0.16);
+}
+
+.cw-quicknote-compose .cw-todo {
+  max-height: 170px;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cw-quicknote-compose .cw-todo-head {
+  display: none;
+}
+
+.cw-quicknote-compose .cw-todo-list {
+  gap: 0;
+  padding: 0;
+}
+
+.cw-quicknote-compose .cw-todo-item {
+  gap: 7px;
+  padding: 5px 2px;
+  border-radius: 7px;
+}
+
+.cw-quicknote-compose .cw-todo-text,
+.cw-quicknote-compose .cw-todo-add-input {
+  font-size: 12px;
+}
+
+.cw-quicknote-compose .cw-todo-check {
+  width: 16px;
+  height: 16px;
+}
+
+.cw-quicknote-compose .cw-todo-add {
+  gap: 7px;
+  padding: 6px 2px;
+  margin-top: 0;
+  border-top: 1px dashed #ece8f6;
+  border-radius: 0;
+}
+
+.cw-quicknote-compose .cw-todo-add-btn {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+/* ---------- 四、随记浮窗：富文本正文 + 「保存到 / 分类 / 标签」元信息 ---------- */
+.cw-qn-card .cw-qn-md {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-top: 1px solid #f0eef7;
+  border-bottom: 1px solid #f0eef7;
+  border-radius: 0;
+  background: #fbfafd;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-tool {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-tool.is-icon {
+  width: 24px;
+  padding: 0;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-surface-wrap {
+  flex: 1;
+  min-height: 140px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0 0 11px 11px;
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-surface {
+  min-height: 140px;
+  padding: 10px 14px 18px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-surface-wrap:focus-within {
+  box-shadow: none;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-placeholder {
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.cw-qn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.cw-qn-meta-field {
+  flex: 1 1 150px;
+  min-width: 132px;
+}
+
+.cw-qn-meta-tags {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* 浮窗顶部：从随记库选择已有随记继续写 */
+.cw-qn-source {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.cw-qn-source-field {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #6a6480;
+  font-size: 11.5px;
+}
+
+.cw-qn-source-field > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cw-qn-source-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #e2e0ef;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #2c2542;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
+.cw-qn-source-select:focus {
+  border-color: #7b6ee0;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
+}
+
+.cw-qn-source-tip {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8b889c;
+  font-size: 11px;
+}
+
+/* 浮窗内链接栏：贴住工具栏下方，文献列表限高避免挤占正文 */
+.cw-qn-card .cw-qn-md .cw-rt-link-bar {
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid #f0eef7;
+  border-radius: 0;
+  background: #fbfafd;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-link-library {
+  max-height: 132px;
+}
+
+.cw-qn-card .cw-qn-md .cw-rt-link-input {
+  min-width: 120px;
+  height: 26px;
+  font-size: 12px;
+}

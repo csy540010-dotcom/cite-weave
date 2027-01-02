@@ -1,6 +1,6 @@
 {
   "name": "cite-weave",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "AGPL-3.0-or-later",
   "description": "An open-source research knowledge management application with literature management, PDF reading, metadata extraction and plugin ecosystem",
   "main": "./out/main/index.js",
@@ -12,6 +12,9 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "test:unit": "node --test tests/*.test.mjs",
+    "ota:server": "node tools/ota-server/server.mjs",
+    "ota:publish": "node tools/ota-server/publish.mjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",

@@ -1,13 +1,36 @@
 /**
  * 随记浮窗（独立置顶小窗 #quick-note）：
  * - 全局快捷键（Ctrl+Alt+N）在软件内外都可唤出；无边框自绘标题栏，可拖拽移动、任意缩放；
- * - 类型切换：文本笔记 / 待办清单；标题可选 + 正文或待办项 + 保存位置；
+ * - 类型切换：文本笔记 / 待办清单；正文为富文本编辑器（与随记内页一致），支持 Markdown 快捷输入；
+ * - 保存位置 + 随记库分类 + 标签（可点选已有标签）与随记内页保持同一套表单样式；
  * - 保存后写入共享的 localStorage 随记库，主界面「随记」页与阅读器侧栏立即同步。
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { readCollections } from '../library/fileManager'
 import type { QuickNoteContext, QuickNoteTarget } from '../../../shared/quickNoteTypes'
-import { createQuickNote, makeTodoItem, quickNoteTargetLabel, type QuickNoteKind, type QuickTodoItem } from './quickNotes'
+import RichTextEditor, { type RichTextEditorHandle } from './RichTextEditor'
+import QuickNoteTagEditor from './QuickNoteTagEditor'
+import {
+  collectQuickNoteTags,
+  createQuickNote,
+  loadQuickNotes,
+  makeTodoItem,
+  quickNoteTargetLabel,
+  updateQuickNote,
+  type QuickNoteKind,
+  type QuickTodoItem
+} from './quickNotes'
+import {
+  htmlToMarkdown,
+  isProbablyHtml,
+  markdownOrTextToHtml,
+  plainTextToHtml,
+  sanitizeRichHtml
+} from './richText'
+import QuickTodoEditor from './QuickTodoEditor'
+import './notes.css'
 import './quickNotes.css'
+import './quickNotesDesktop.css'
 
 type TargetOption = {
   value: string
@@ -72,54 +95,90 @@ function optionValueOf(context: QuickNoteContext): string {
 
 export default function QuickNotePopup() {
   const [kind, setKind] = useState<QuickNoteKind>('text')
-  const [content, setContent] = useState('')
+  const [contentHtml, setContentHtml] = useState('')
   const [title, setTitle] = useState('')
   const [todoItems, setTodoItems] = useState<QuickTodoItem[]>([])
   const [todoDraft, setTodoDraft] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [folder, setFolder] = useState('')
   const [targetValue, setTargetValue] = useState('standalone')
   const [context, setContext] = useState<QuickNoteContext>({ kind: 'standalone' })
   const [notice, setNotice] = useState('')
   const [maximized, setMaximized] = useState(false)
-  const contentRef = useRef<HTMLTextAreaElement>(null)
+  /** 正在编辑的已有随记 id；为空表示新建。 */
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editorRef = useRef<RichTextEditorHandle>(null)
+  const contentHtmlRef = useRef('')
+  const editingIdRef = useRef<string | null>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const todoInputRef = useRef<HTMLInputElement>(null)
 
   const baseOptions = useMemo(() => buildTargetOptions(), [])
+  const collections = useMemo(() => readCollections('quicknotes'), [])
+  /** 随记库（不含回收站），供「选择已有随记继续写」使用。 */
+  const notes = useMemo(() => loadQuickNotes().filter((note) => !note.trashedAt), [])
+  const editingNote = useMemo(
+    () => (editingId ? notes.find((note) => note.id === editingId) ?? null : null),
+    [notes, editingId]
+  )
+  const tagSuggestions = useMemo(() => collectQuickNoteTags(notes), [notes])
+  contentHtmlRef.current = contentHtml
+  editingIdRef.current = editingId
   const options = useMemo(() => {
-    // 从阅读器带入的当前文献 / 文章：补上 docKey / 页码，并保证一定可选
-    if (context.kind === 'standalone' || !context.recordId) return baseOptions
-    const value = optionValueOf(context)
-    const extra = {
-      ...(context.docKey ? { docKey: context.docKey } : {}),
-      ...(context.title ? { title: context.title } : {}),
-      ...(context.page ? { page: context.page } : {})
+    const buildBase = (): TargetOption[] => {
+      // 从阅读器带入的当前文献 / 文章：补上 docKey / 页码，并保证一定可选
+      if (context.kind === 'standalone' || !context.recordId) return baseOptions
+      const value = optionValueOf(context)
+      const extra = {
+        ...(context.docKey ? { docKey: context.docKey } : {}),
+        ...(context.title ? { title: context.title } : {}),
+        ...(context.page ? { page: context.page } : {})
+      }
+      if (baseOptions.some((item) => item.value === value)) {
+        return baseOptions.map((item) =>
+          item.value === value ? { ...item, target: { ...item.target, ...extra } } : item
+        )
+      }
+      const kindLabel = context.kind === 'article' ? '文章' : '文献'
+      const titleText = context.title || '当前文档'
+      return [
+        baseOptions[0],
+        {
+          value,
+          label: `${kindLabel} · ${titleText}（当前）`,
+          target: {
+            kind: context.kind,
+            recordId: context.recordId,
+            ...extra
+          }
+        },
+        ...baseOptions.slice(1)
+      ]
     }
-    if (baseOptions.some((item) => item.value === value)) {
-      return baseOptions.map((item) =>
-        item.value === value ? { ...item, target: { ...item.target, ...extra } } : item
-      )
-    }
-    const kindLabel = context.kind === 'article' ? '文章' : '文献'
-    const titleText = context.title || '当前文档'
+    const base = buildBase()
+    // 正在编辑的已有随记可能属于某个未列出的文献 / 文章：补进选项避免「保存到」显示错位。
+    if (!editingNote) return base
+    const value = optionValueOf(editingNote.target)
+    if (base.some((item) => item.value === value)) return base
+    const kindLabel = editingNote.target.kind === 'article' ? '文章' : '文献'
+    const titleText = editingNote.target.title || '当前文档'
     return [
-      baseOptions[0],
+      base[0],
       {
         value,
-        label: `${kindLabel} · ${titleText}（当前）`,
-        target: {
-          kind: context.kind,
-          recordId: context.recordId,
-          ...extra
-        }
+        label: `${kindLabel} · ${titleText}（随记所属）`,
+        target: editingNote.target
       },
-      ...baseOptions.slice(1)
+      ...base.slice(1)
     ]
-  }, [baseOptions, context])
+  }, [baseOptions, context, editingNote])
 
   const applyContext = (next: QuickNoteContext): void => {
     setContext(next)
     setTargetValue(optionValueOf(next))
-    if (next.text && !contentRef.current?.value) setContent(next.text)
+    if (next.text && !contentHtmlRef.current && !editingIdRef.current) {
+      setContentHtml(plainTextToHtml(next.text))
+    }
   }
 
   useEffect(() => {
@@ -140,16 +199,8 @@ export default function QuickNotePopup() {
 
   useEffect(() => {
     window.setTimeout(() => {
-      const target = contentRef.current
-      if (!target) return
-      target.focus()
-      const length = target.value.length
-      try {
-        target.setSelectionRange(length, length)
-      } catch {
-        /* ignore */
-      }
-    }, 60)
+      editorRef.current?.focusEnd()
+    }, 80)
   }, [])
 
   const close = (): void => {
@@ -170,10 +221,54 @@ export default function QuickNotePopup() {
     setKind(next)
     window.setTimeout(() => {
       if (next === 'todo') todoInputRef.current?.focus()
-      else contentRef.current?.focus()
+      else editorRef.current?.focusEnd()
     }, 30)
   }
 
+  /** 选择随记库里的已有随记：载入标题、正文、标签、分类与保存位置，保存时更新原随记。 */
+  const loadNote = (id: string): void => {
+    if (!id) {
+      setEditingId(null)
+      setKind('text')
+      setTitle('')
+      setContentHtml('')
+      setTodoItems([])
+      setTodoDraft('')
+      setTags([])
+      setFolder('')
+      setTargetValue(options[0]?.value ?? 'standalone')
+      setNotice('')
+      window.setTimeout(() => editorRef.current?.focusEnd(), 60)
+      return
+    }
+    const note = notes.find((item) => item.id === id)
+    if (!note) return
+    setEditingId(note.id)
+    setKind(note.kind)
+    setTitle(note.title)
+    setTags(note.tags)
+    setFolder(note.collections?.[0] ?? '')
+    setTargetValue(optionValueOf(note.target))
+    setTodoItems(note.kind === 'todo' ? note.todoItems : [])
+    setTodoDraft('')
+    setContentHtml(
+      note.kind === 'text'
+        ? isProbablyHtml(note.content)
+          ? sanitizeRichHtml(note.content)
+          : markdownOrTextToHtml(note.content)
+        : ''
+    )
+    setNotice(`正在编辑已有随记：${note.title || '未命名随记'}`)
+    window.setTimeout(() => {
+      if (note.kind === 'todo') todoInputRef.current?.focus()
+      else editorRef.current?.focusEnd()
+    }, 60)
+  }
+
+  /**
+   * 添加行：追加到列表末尾并保持输入框聚焦（连续录入）。
+   * 单项回车插入 / 空项退格删除 / 失焦移除等交互由共用的 QuickTodoEditor 处理。
+   */
   const addTodoDraft = (): void => {
     const text = todoDraft.trim()
     if (!text) return
@@ -182,48 +277,72 @@ export default function QuickNotePopup() {
     todoInputRef.current?.focus()
   }
 
-  const toggleTodoDraft = (id: string): void => {
-    setTodoItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item
-        if (item.done) {
-          return { id: item.id, text: item.text, done: false, createdAt: item.createdAt }
-        }
-        return { ...item, done: true, doneAt: Date.now() }
-      })
-    )
-  }
-
-  const removeTodoDraft = (id: string): void => {
-    setTodoItems((prev) => prev.filter((item) => item.id !== id))
-  }
-
   const save = (): void => {
     const selected = options.find((item) => item.value === targetValue)
     const target = selected?.target ?? { kind: 'standalone' as const }
+    const targetCollections = target.kind === 'standalone' && folder ? [folder] : []
+    const editing = editingIdRef.current
+    const saveNote = (input: {
+      kind: QuickNoteKind
+      title: string
+      content?: string
+      todoItems?: QuickTodoItem[]
+      tags: string[]
+      collections: string[]
+      target: QuickNoteTarget
+    }) => {
+      if (editing) {
+        const updated = updateQuickNote(editing, input)
+        if (updated) return { note: updated, updated: true }
+      }
+      return {
+        note: createQuickNote({ ...input, kind: input.kind }),
+        updated: false
+      }
+    }
     if (kind === 'todo') {
+      // 未填写文字的空行不保存
+      const filled = todoItems.filter((item) => item.text.trim())
       const pendingDraft = todoDraft.trim()
-      const items = pendingDraft ? [...todoItems, makeTodoItem(pendingDraft)] : todoItems
+      const items = pendingDraft ? [...filled, makeTodoItem(pendingDraft)] : filled
       if (items.length === 0) {
         setNotice('先添加至少一条待办事项')
         todoInputRef.current?.focus()
         return
       }
-      const saved = createQuickNote({ kind: 'todo', title: title.trim(), todoItems: items, target })
+      const result = saveNote({
+        kind: 'todo',
+        title: title.trim(),
+        todoItems: items,
+        tags,
+        collections: targetCollections,
+        target,
+        content: ''
+      })
       setTodoItems([])
       setTodoDraft('')
-      setNotice(`已保存到 ${quickNoteTargetLabel(saved.target)}`)
+      setTags([])
+      setNotice(
+        `${result.updated ? '已更新' : '已保存到'} ${quickNoteTargetLabel(result.note.target)}`
+      )
       window.setTimeout(() => close(), 260)
       return
     }
-    const text = content.trim()
+    const text = htmlToMarkdown(contentHtml).trim()
     if (!text && !title.trim()) {
       setNotice('先写点什么，或填一个标题')
-      contentRef.current?.focus()
+      editorRef.current?.focusEnd()
       return
     }
-    const saved = createQuickNote({ kind: 'text', title: title.trim(), content: text, target })
-    setNotice(`已保存到 ${quickNoteTargetLabel(saved.target)}`)
+    const result = saveNote({
+      kind: 'text',
+      title: title.trim(),
+      content: text,
+      tags,
+      collections: targetCollections,
+      target
+    })
+    setNotice(`${result.updated ? '已更新' : '已保存到'} ${quickNoteTargetLabel(result.note.target)}`)
     window.setTimeout(() => close(), 260)
   }
 
@@ -240,7 +359,9 @@ export default function QuickNotePopup() {
   }
 
   const selectedOption = options.find((item) => item.value === targetValue)
-  const doneCount = todoItems.filter((item) => item.done).length
+  /** 只统计已填写文字的待办（空行不计入进度）。 */
+  const filledTodoCount = todoItems.filter((item) => item.text.trim()).length
+  const doneCount = todoItems.filter((item) => item.done && item.text.trim()).length
 
   return (
     <div className={`cw-qn ${kind === 'todo' ? 'is-todo' : ''}`} onKeyDown={onKeyDown} data-quicknote-kind={kind}>
@@ -324,113 +445,137 @@ export default function QuickNotePopup() {
       </header>
 
       <div className="cw-qn-main">
-        <input
-          ref={titleRef}
-          className="cw-qn-title"
-          type="text"
-          value={title}
-          placeholder={kind === 'todo' ? '待办清单标题（可选）' : '标题（可选，留空自动取第一行）'}
-          aria-label="随记标题"
-          onChange={(event) => setTitle(event.target.value)}
-        />
-        {kind === 'text' ? (
-          <textarea
-            ref={contentRef}
-            className="cw-qn-content"
-            value={content}
-            placeholder="记点什么…"
-            aria-label="随记内容"
-            onChange={(event) => setContent(event.target.value)}
+        {/* 选择随记库里的已有随记继续写；默认新建 */}
+        <div className="cw-qn-source">
+          <label className="cw-qn-source-field">
+            <span>载入随记</span>
+            <select
+              className="cw-qn-source-select"
+              value={editingId ?? ''}
+              aria-label="从随记库选择已有随记继续编辑"
+              data-quicknote-open
+              onChange={(event) => loadNote(event.target.value)}
+            >
+              <option value="">＋ 新建随记</option>
+              {notes.map((note) => (
+                <option key={note.id} value={note.id}>
+                  {note.kind === 'todo' ? '☑ ' : '📝 '}
+                  {(note.title || (note.kind === 'todo' ? '未命名待办' : '未命名随记')).slice(0, 40)}
+                  {note.target.kind !== 'standalone'
+                    ? ` · ${quickNoteTargetLabel(note.target)}`
+                    : note.collections?.[0]
+                      ? ` · ${note.collections[0]}`
+                      : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="cw-qn-source-tip" data-quicknote-editing={editingId ? 'true' : 'false'}>
+            {editingNote
+              ? '正在编辑已有随记，保存会更新原随记'
+              : notes.length === 0
+                ? '随记库还没有随记，直接写一条吧'
+                : '新建随记，或选择已有随记继续写'}
+          </span>
+        </div>
+        {/* 标题 + 正文 / 待办同处一个圆角卡片，与随记内页保持一致 */}
+        <div className={`cw-qn-card is-${kind}`} data-quicknote-card>
+          <input
+            ref={titleRef}
+            className="cw-qn-title"
+            type="text"
+            value={title}
+            placeholder="标题（可选）"
+            aria-label="随记标题"
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              if (kind === 'todo') todoInputRef.current?.focus()
+              else editorRef.current?.focusEnd()
+            }}
           />
-        ) : (
-          <div className="cw-qn-todo" data-quicknote-todo>
-            <div className="cw-qn-todo-list">
-              {todoItems.length === 0 ? (
-                <p className="cw-qn-todo-empty">还没有待办事项，在下方输入后按回车添加。</p>
-              ) : (
-                todoItems.map((item) => (
-                  <div key={item.id} className={`cw-qn-todo-item ${item.done ? 'is-done' : ''}`}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={item.done}
-                      aria-label={item.done ? '标记为未完成' : '标记为已完成'}
-                      className="cw-qn-todo-check"
-                      onClick={() => toggleTodoDraft(item.id)}
-                    >
-                      {item.done && (
-                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="3">
-                          <path d="m5 12 4.5 4.5L19 7" />
-                        </svg>
-                      )}
-                    </button>
-                    <span className="cw-qn-todo-text">{item.text}</span>
-                    <button
-                      type="button"
-                      className="cw-qn-todo-del"
-                      title="删除该待办"
-                      aria-label="删除该待办"
-                      onClick={() => removeTodoDraft(item.id)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-            <div className="cw-qn-todo-add">
-              <input
-                ref={todoInputRef}
-                type="text"
-                className="cw-qn-todo-input"
-                data-quicknote-todo-input
-                value={todoDraft}
-                placeholder="添加待办事项，回车确认"
-                aria-label="添加待办事项"
-                onChange={(event) => setTodoDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey) {
-                    event.preventDefault()
-                    addTodoDraft()
-                  }
-                }}
+          {kind === 'text' ? (
+            <div className="cw-qn-md">
+              <RichTextEditor
+                handleRef={editorRef}
+                value={contentHtml}
+                onChange={setContentHtml}
+                placeholder="记点什么…支持 Markdown / 富文本"
+                ariaLabel="随记内容"
               />
-              <button
-                type="button"
-                className="cw-qn-todo-add-btn"
-                data-quicknote-todo-add
-                disabled={!todoDraft.trim()}
-                onClick={addTodoDraft}
-              >
-                添加
-              </button>
             </div>
-          </div>
-        )}
+          ) : (
+            <QuickTodoEditor
+              scope="popup"
+              className="cw-todo--qn"
+              items={todoItems}
+              onChange={setTodoItems}
+              addValue={todoDraft}
+              onAddValueChange={setTodoDraft}
+              onAdd={addTodoDraft}
+              addInputRef={todoInputRef}
+            />
+          )}
+        </div>
       </div>
 
       <footer className="cw-qn-foot">
-        <label className="cw-qn-target">
-          <span>保存到</span>
-          <select
-            value={targetValue}
-            aria-label="选择随记保存位置"
-            data-quicknote-target
-            onChange={(event) => setTargetValue(event.target.value)}
-          >
-            {options.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="cw-qn-meta">
+          <label className="cw-wnotes-meta-field cw-qn-meta-field">
+            <span>保存到</span>
+            <select
+              className="cw-wnotes-folder-select"
+              value={targetValue}
+              aria-label="选择随记保存位置"
+              data-quicknote-target
+              onChange={(event) => {
+                setTargetValue(event.target.value)
+                if (event.target.value !== 'standalone') setFolder('')
+              }}
+            >
+              {options.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {targetValue === 'standalone' && (
+            <label className="cw-wnotes-meta-field cw-qn-meta-field">
+              <span>分类</span>
+              <select
+                className="cw-wnotes-folder-select"
+                value={folder}
+                aria-label="随记库分类"
+                data-quicknote-folder
+                onChange={(event) => setFolder(event.target.value)}
+              >
+                <option value="">随记库（根目录）</option>
+                {collections.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="cw-wnotes-meta-field cw-wnotes-tags-field cw-qn-meta-tags">
+            <span>标签</span>
+            <QuickNoteTagEditor
+              tags={tags}
+              suggestions={tagSuggestions}
+              onChange={setTags}
+              testPrefix="quicknote"
+            />
+          </div>
+        </div>
         <div className="cw-qn-foot-row">
           <span className="cw-qn-notice" role="status">
             {notice ||
               (kind === 'todo'
-                ? todoItems.length > 0
-                  ? `${doneCount}/${todoItems.length} 项已完成`
+                ? filledTodoCount > 0
+                  ? `${doneCount}/${filledTodoCount} 项已完成`
                   : selectedOption
                     ? `保存到：${selectedOption.label}`
                     : ''
@@ -443,7 +588,13 @@ export default function QuickNotePopup() {
             取消
           </button>
           <button type="button" className="cw-qn-btn is-primary" data-quicknote-save onClick={save}>
-            {kind === 'todo' ? '保存待办' : '保存随记'}
+            {kind === 'todo'
+              ? editingId
+                ? '更新待办'
+                : '保存待办'
+              : editingId
+                ? '更新随记'
+                : '保存随记'}
           </button>
         </div>
       </footer>

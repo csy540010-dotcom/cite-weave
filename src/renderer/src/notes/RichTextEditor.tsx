@@ -11,6 +11,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent as ReactChangeEvent,
@@ -22,6 +23,7 @@ import {
   type Ref
 } from 'react'
 import { createPortal } from 'react-dom'
+import { getLibrarySnapshot } from '../ai/librarySnapshot'
 import { looksLikeMarkdown, markdownOrTextToHtml, normalizeLinkUrl, sanitizeRichHtml } from './richText'
 
 export type RichTextEditorHandle = {
@@ -469,6 +471,67 @@ export type RichTextEditorProps = {
   handleRef?: Ref<RichTextEditorHandle>
   /** 把格式工具条渲染到外部容器（论文编辑器顶部 Word 风格功能区）；不传则内联渲染。 */
   toolbarHost?: HTMLElement | null
+  /** 打开链接：外部 http(s) 或文献库链接 citeweave://library/<id>；不传时外部链接用系统浏览器打开。 */
+  onOpenLink?: (href: string) => void
+}
+
+const RECORD_LINK_RE = /^citeweave:\/\/(library|article)\/([A-Za-z0-9_.:-]{1,120})$/
+
+type LibraryPickItem = {
+  id: string
+  title: string
+  authors?: string[]
+  year?: string
+  venue?: string
+}
+
+/** 文献库候选：优先内存快照（主窗口）；浮窗等独立页面没有快照时回退读本地文献记录。 */
+function collectLibraryPickItems(): LibraryPickItem[] {
+  const snapshot = getLibrarySnapshot()
+  if (snapshot.length > 0) {
+    return snapshot.map((item) => ({
+      id: String(item.id),
+      title: String(item.title || '未命名文献'),
+      authors: Array.isArray(item.authors) ? item.authors : undefined,
+      year: item.year ? String(item.year) : undefined,
+      venue: item.venue ? String(item.venue) : undefined
+    }))
+  }
+  const out: LibraryPickItem[] = []
+  const seen = new Set<string>()
+  try {
+    const raw = JSON.parse(localStorage.getItem('citeweave-recent-imports') || '[]')
+    if (Array.isArray(raw)) {
+      for (const record of raw) {
+        if (!record || typeof record !== 'object') continue
+        const id = String((record as { id?: unknown }).id || '')
+        if (!id || seen.has(id)) continue
+        if ((record as { isClip?: boolean }).isClip) continue
+        const meta = ((record as { metadata?: Record<string, unknown> }).metadata || {}) as Record<string, unknown>
+        const title = String(meta.title || (record as { name?: unknown }).name || '').trim()
+        if (!title) continue
+        seen.add(id)
+        const rawAuthors = meta.authors
+        const authors = Array.isArray(rawAuthors)
+          ? rawAuthors.map((author) => String(author)).filter(Boolean)
+          : typeof rawAuthors === 'string' && rawAuthors.trim()
+            ? rawAuthors.split(/[,;，；]/).map((author) => author.trim()).filter(Boolean)
+            : undefined
+        out.push({
+          id,
+          title,
+          ...(authors && authors.length ? { authors } : {}),
+          ...(meta.year ? { year: String(meta.year) } : {}),
+          ...(meta.venue || meta.journal
+            ? { venue: String(meta.venue || meta.journal) }
+            : {})
+        })
+      }
+    }
+  } catch {
+    /* 本地记录不可读时只保留快照结果 */
+  }
+  return out
 }
 
 export default function RichTextEditor({
@@ -478,22 +541,29 @@ export default function RichTextEditor({
   ariaLabel = '笔记正文',
   onSave,
   handleRef,
-  toolbarHost
+  toolbarHost,
+  onOpenLink
 }: RichTextEditorProps): JSX.Element {
   const editorRef = useRef<HTMLDivElement>(null)
   const lastValueRef = useRef<string>('\u0000')
   const onChangeRef = useRef(onChange)
   const onSaveRef = useRef(onSave)
+  const onOpenLinkRef = useRef(onOpenLink)
   const linkInputRef = useRef<HTMLInputElement>(null)
+  const libraryQueryRef = useRef<HTMLInputElement>(null)
   const savedRangeRef = useRef<Range | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   onChangeRef.current = onChange
   onSaveRef.current = onSave
+  onOpenLinkRef.current = onOpenLink
 
   const [format, setFormat] = useState<EditorFormatState>(INITIAL_FORMAT)
   const [isEmpty, setIsEmpty] = useState(true)
   const [linkInput, setLinkInput] = useState<string | null>(null)
   const [linkError, setLinkError] = useState('')
+  /** 链接栏模式：外部网址 / 从文献库选一条文献嵌入链接。 */
+  const [linkTab, setLinkTab] = useState<'external' | 'library'>('external')
+  const [libraryQuery, setLibraryQuery] = useState('')
   const [imageBusy, setImageBusy] = useState(false)
   const linkBarOpen = linkInput !== null
 
@@ -587,11 +657,11 @@ export default function RichTextEditor({
 
   useEffect(() => {
     if (!linkBarOpen) return
-    const input = linkInputRef.current
+    const input = linkTab === 'library' ? libraryQueryRef.current : linkInputRef.current
     if (!input) return
     input.focus()
-    input.select()
-  }, [linkBarOpen])
+    if (linkTab !== 'library') input.select()
+  }, [linkBarOpen, linkTab])
 
   const runCommand = useCallback(
     (command: string, commandValue?: string) => {
@@ -693,7 +763,10 @@ export default function RichTextEditor({
     if (!range) return
     savedRangeRef.current = range.cloneRange()
     const existing = findAncestor(range.commonAncestorContainer, editor, (element) => element.tagName === 'A')
-    setLinkInput(existing?.getAttribute('href') || 'https://')
+    const existingHref = existing?.getAttribute('href') || 'https://'
+    setLinkInput(existingHref)
+    setLinkTab(RECORD_LINK_RE.test(existingHref) ? 'library' : 'external')
+    setLibraryQuery('')
     setLinkError('')
   }, [])
 
@@ -701,58 +774,98 @@ export default function RichTextEditor({
     savedRangeRef.current = null
     setLinkInput(null)
     setLinkError('')
+    setLibraryQuery('')
   }, [])
+
+  /** 把链接写入保存的选区：有选中文字则包住文字，无选区则插入 label（文献链接用标题）。 */
+  const applyLinkHref = useCallback(
+    (rawHref: string, labelOverride?: string, titleOverride?: string): boolean => {
+      const href = normalizeLinkUrl(rawHref)
+      if (!href) {
+        setLinkError('请输入 http(s):// 开头的网址或 mailto: 邮箱地址，或从文献库选择一条文献')
+        return false
+      }
+      const editor = editorRef.current
+      const saved = savedRangeRef.current
+      if (!editor) return false
+      editor.focus()
+      if (!saved || !editor.contains(saved.commonAncestorContainer)) {
+        setLinkError('原选区已失效，请重新选择文字后再试')
+        return false
+      }
+      const selection = window.getSelection()
+      if (!selection) return false
+      const existingLink = findAncestor(saved.commonAncestorContainer, editor, (element) => element.tagName === 'A')
+      if (existingLink) {
+        existingLink.setAttribute('href', href)
+        existingLink.setAttribute('target', '_blank')
+        existingLink.setAttribute('rel', 'noopener noreferrer')
+        if (titleOverride) existingLink.setAttribute('title', titleOverride.slice(0, 300))
+        else existingLink.removeAttribute('title')
+        if (labelOverride && !existingLink.textContent?.trim()) existingLink.textContent = labelOverride
+      } else {
+        selection.removeAllRanges()
+        selection.addRange(saved)
+        const range = selection.getRangeAt(0)
+        const anchor = document.createElement('a')
+        anchor.setAttribute('href', href)
+        anchor.setAttribute('target', '_blank')
+        anchor.setAttribute('rel', 'noopener noreferrer')
+        if (titleOverride) anchor.setAttribute('title', titleOverride.slice(0, 300))
+        if (range.collapsed) {
+          anchor.textContent = labelOverride || href
+          range.insertNode(anchor)
+          const after = document.createRange()
+          after.setStartAfter(anchor)
+          after.collapse(true)
+          selection.removeAllRanges()
+          selection.addRange(after)
+        } else {
+          anchor.textContent = range.toString()
+          range.deleteContents()
+          range.insertNode(anchor)
+          selectNodeContents(anchor)
+        }
+      }
+      savedRangeRef.current = null
+      setLinkInput(null)
+      setLinkError('')
+      setLibraryQuery('')
+      emitChange()
+      return true
+    },
+    [emitChange]
+  )
 
   const applyLink = useCallback(() => {
     if (linkInput === null) return
-    const href = normalizeLinkUrl(linkInput)
-    if (!href) {
-      setLinkError('请输入 http(s):// 开头的网址或 mailto: 邮箱地址')
-      return
-    }
-    const editor = editorRef.current
-    const saved = savedRangeRef.current
-    if (!editor) return
-    editor.focus()
-    if (!saved || !editor.contains(saved.commonAncestorContainer)) {
-      setLinkError('原选区已失效，请重新选择文字后再试')
-      return
-    }
-    const selection = window.getSelection()
-    if (!selection) return
-    const existingLink = findAncestor(saved.commonAncestorContainer, editor, (element) => element.tagName === 'A')
-    if (existingLink) {
-      existingLink.setAttribute('href', href)
-      existingLink.setAttribute('target', '_blank')
-      existingLink.setAttribute('rel', 'noopener noreferrer')
-    } else {
-      selection.removeAllRanges()
-      selection.addRange(saved)
-      const range = selection.getRangeAt(0)
-      const anchor = document.createElement('a')
-      anchor.setAttribute('href', href)
-      anchor.setAttribute('target', '_blank')
-      anchor.setAttribute('rel', 'noopener noreferrer')
-      if (range.collapsed) {
-        anchor.textContent = href
-        range.insertNode(anchor)
-        const after = document.createRange()
-        after.setStartAfter(anchor)
-        after.collapse(true)
-        selection.removeAllRanges()
-        selection.addRange(after)
-      } else {
-        anchor.textContent = range.toString()
-        range.deleteContents()
-        range.insertNode(anchor)
-        selectNodeContents(anchor)
-      }
-    }
-    savedRangeRef.current = null
-    setLinkInput(null)
-    setLinkError('')
-    emitChange()
-  }, [emitChange, linkInput])
+    applyLinkHref(linkInput)
+  }, [applyLinkHref, linkInput])
+
+  const applyLibraryLink = useCallback(
+    (item: LibraryPickItem, kind: 'library' | 'article' = 'library') => {
+      const title = (item.title || '未命名文献').trim()
+      const meta = [item.authors?.slice(0, 1).join(', '), item.year, item.venue].filter(Boolean).join(' · ')
+      applyLinkHref(`citeweave://${kind}/${item.id}`, title, meta ? `${title}（${meta}）` : title)
+    },
+    [applyLinkHref]
+  )
+
+  const libraryPickItems = useMemo(
+    () => (linkBarOpen && linkTab === 'library' ? collectLibraryPickItems() : []),
+    [linkBarOpen, linkTab]
+  )
+  const filteredLibraryPickItems = useMemo(() => {
+    const keyword = libraryQuery.trim().toLowerCase()
+    const list = keyword
+      ? libraryPickItems.filter((item) =>
+          `${item.title} ${(item.authors ?? []).join(' ')} ${item.year ?? ''} ${item.venue ?? ''}`
+            .toLowerCase()
+            .includes(keyword)
+        )
+      : libraryPickItems
+    return list.slice(0, 80)
+  }, [libraryPickItems, libraryQuery])
 
   const toggleList = useCallback(
     (kind: 'ul' | 'ol' | 'todo') => {
@@ -845,12 +958,46 @@ export default function RichTextEditor({
     emitChange()
   }, [emitChange])
 
+  /** 打开正文里的链接：文献库链接交给宿主 / 主窗口定位记录，外部链接用系统浏览器。 */
+  const openLinkHref = useCallback((rawHref: string) => {
+    const href = String(rawHref || '').trim()
+    if (!href) return
+    if (RECORD_LINK_RE.test(href)) {
+      if (onOpenLinkRef.current) {
+        onOpenLinkRef.current(href)
+        return
+      }
+      const api = window.api as typeof window.api & { quickNoteOpenLink?: (url: string) => Promise<{ ok: boolean }> }
+      if (typeof api?.quickNoteOpenLink === 'function') void api.quickNoteOpenLink(href)
+      return
+    }
+    if (/^(https?:\/\/|mailto:)/i.test(href)) {
+      if (onOpenLinkRef.current) {
+        onOpenLinkRef.current(href)
+        return
+      }
+      void window.api?.openExternalUrl?.(href)
+    }
+  }, [])
+
   const handleEditorClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       const editor = editorRef.current
       if (!editor) return
       const target = event.target as HTMLElement | null
       if (!target) return
+      // 单击链接打开（双击选词 / 拖选文字时保留编辑行为）。
+      const anchor = findAncestor(target, editor, (element) => element.tagName === 'A')
+      if (anchor) {
+        const href = anchor.getAttribute('href') || ''
+        const selection = window.getSelection()
+        const collapsed = !selection || selection.isCollapsed
+        if (href && collapsed) {
+          event.preventDefault()
+          openLinkHref(href)
+          return
+        }
+      }
       const listItem = findAncestor(target, editor, (element) => element.tagName === 'LI')
       if (!listItem) return
       const list = listItem.parentElement
@@ -862,7 +1009,7 @@ export default function RichTextEditor({
       listItem.setAttribute('data-checked', checked ? 'false' : 'true')
       emitChange()
     },
-    [emitChange]
+    [emitChange, openLinkHref]
   )
 
   const insertImageElements = useCallback(
@@ -1432,6 +1579,17 @@ export default function RichTextEditor({
         onSaveRef.current?.()
         return
       }
+      // 显式处理撤销 / 重做：避免被主进程菜单 role 或宿主快捷键拦截后编辑器状态不同步。
+      if (mod && !event.altKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        runCommand(event.shiftKey ? 'redo' : 'undo')
+        return
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        runCommand('redo')
+        return
+      }
       if (event.key === 'Enter' && !event.shiftKey && !mod && !event.altKey) {
         handleEnter(event)
         return
@@ -1440,7 +1598,7 @@ export default function RichTextEditor({
         handleMarkdownSpace(event)
       }
     },
-    [handleEnter, handleMarkdownSpace]
+    [handleEnter, handleMarkdownSpace, runCommand]
   )
 
   const toolbarContent = (
@@ -1579,30 +1737,86 @@ export default function RichTextEditor({
       </div>
       {linkBarOpen && (
         <div className="cw-rt-link-bar" role="group" aria-label="插入链接">
-          <input
-            ref={linkInputRef}
-            className="cw-rt-link-input"
-            type="text"
-            value={linkInput ?? ''}
-            placeholder="https://example.com"
-            aria-label="链接地址"
-            onChange={(event) => {
-              setLinkInput(event.target.value)
-              if (linkError) setLinkError('')
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                applyLink()
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                cancelLinkEditor()
-              }
-            }}
-          />
-          <button type="button" className="cw-rt-link-btn primary" onClick={applyLink}>
-            确定
-          </button>
+          <div className="cw-rt-link-tabs" role="tablist" aria-label="链接类型">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={linkTab === 'external'}
+              className={`cw-rt-link-tab${linkTab === 'external' ? ' is-active' : ''}`}
+              data-rt-link-tab="external"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setLinkTab('external')
+                setLinkError('')
+              }}
+            >
+              外部链接
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={linkTab === 'library'}
+              className={`cw-rt-link-tab${linkTab === 'library' ? ' is-active' : ''}`}
+              data-rt-link-tab="library"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setLinkTab('library')
+                setLinkError('')
+              }}
+            >
+              文献链接
+            </button>
+          </div>
+          {linkTab === 'external' ? (
+            <>
+              <input
+                ref={linkInputRef}
+                className="cw-rt-link-input"
+                type="text"
+                value={linkInput ?? ''}
+                placeholder="https://example.com"
+                aria-label="链接地址"
+                data-rt-link-input
+                onChange={(event) => {
+                  setLinkInput(event.target.value)
+                  if (linkError) setLinkError('')
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    applyLink()
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    cancelLinkEditor()
+                  }
+                }}
+              />
+              <button type="button" className="cw-rt-link-btn primary" data-rt-link-apply onClick={applyLink}>
+                确定
+              </button>
+            </>
+          ) : (
+            <input
+              ref={libraryQueryRef}
+              className="cw-rt-link-input"
+              type="search"
+              value={libraryQuery}
+              placeholder="搜索文献库标题 / 作者 / 年份…"
+              aria-label="搜索文献库"
+              data-rt-link-library-query
+              onChange={(event) => setLibraryQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  cancelLinkEditor()
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  const first = filteredLibraryPickItems[0]
+                  if (first) applyLibraryLink(first)
+                }
+              }}
+            />
+          )}
           <button type="button" className="cw-rt-link-btn" onClick={cancelLinkEditor}>
             取消
           </button>
@@ -1610,6 +1824,43 @@ export default function RichTextEditor({
             <span className="cw-rt-link-error" role="alert">
               {linkError}
             </span>
+          )}
+          {linkTab === 'library' && (
+            <div className="cw-rt-link-library" role="listbox" aria-label="文献库列表" data-rt-link-library>
+              {filteredLibraryPickItems.length === 0 ? (
+                <div className="cw-rt-link-library-empty">
+                  {libraryQuery.trim()
+                    ? '没有匹配的文献，换个关键词试试'
+                    : '文献库暂无记录，请先在文献库导入文献'}
+                </div>
+              ) : (
+                filteredLibraryPickItems.map((item) => {
+                  const meta = [
+                    item.authors?.slice(0, 1).join(', '),
+                    item.year,
+                    item.venue
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="cw-rt-link-library-item"
+                      data-rt-link-library-item={item.id}
+                      title={meta ? `${item.title}（${meta}）` : item.title}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => applyLibraryLink(item)}
+                    >
+                      <span className="cw-rt-link-library-title">{item.title}</span>
+                      {meta && <span className="cw-rt-link-library-meta">{meta}</span>}
+                    </button>
+                  )
+                })
+              )}
+            </div>
           )}
         </div>
       )}

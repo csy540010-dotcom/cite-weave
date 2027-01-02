@@ -1241,9 +1241,102 @@ function buildCopyText(rows: CopyRow[], layerWidth: number): string {
   })
   return text
 }
+
+/** 是否汉字或全角标点：折行拼接时不加空格。 */
+function isCjkText(ch: string): boolean {
+  return /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch)
+}
+
+/** 页面上、下边缘带（相对页高）：页眉、页脚与页码都落在这里。 */
+const FURNITURE_BAND_TOP = 0.075
+const FURNITURE_BAND_BOTTOM = 0.925
+
+/**
+ * 剔除选区里夹带的页眉 / 页脚 / 页码行。
+ * PDF 文本层按内容流顺序排 DOM，页脚行在 DOM 里可能夹在正文两行之间；
+ * 选区包含正文时，把落在页面上下边缘带里的行去掉。
+ * 如果整段选区本来就在边缘带内（例如只选了一行页脚），则原样保留。
+ */
+function dropSelectionFurniture(
+  rows: CopyRow[],
+  pageTop: number,
+  pageHeight: number
+): CopyRow[] {
+  if (rows.length <= 1 || !(pageHeight > 0)) return rows
+  const kept = rows.filter((row) => {
+    const center = (row.y - pageTop + row.size / 2) / pageHeight
+    return center > FURNITURE_BAND_TOP && center < FURNITURE_BAND_BOTTOM
+  })
+  return kept.length > 0 ? kept : rows
+}
+
+/**
+ * 把重建出来的选区文本（行间 \n、段落间 \n\n）理成连续正文：
+ * - 行尾连字符断词（ac- / tivity、accu- / racy）合并成一个词；
+ * - 行尾是 / - _ = & ? # 的链接或编号直接拼接，不留空格；
+ * - 汉字之间折行不加空格，其余折行换成单个空格；段落之间保留空行。
+ */
+function flowSelectionText(text: string): string {
+  const out: string[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/[ \t\u00a0]+/g, ' ').trim()
+    if (!line) {
+      if (out.length && out[out.length - 1] !== '') out.push('')
+      continue
+    }
+    if (!out.length || out[out.length - 1] === '') {
+      out.push(line)
+      continue
+    }
+    const prev = out[out.length - 1]
+    if (/[A-Za-z]{2,}[-‐‑\u00ad]$/.test(prev) && /^[a-z]/.test(line)) {
+      out[out.length - 1] = prev.replace(/[-‐‑\u00ad]+$/, '') + line
+      continue
+    }
+    if (/[\/\-_=&?#'’]$/.test(prev) && /^[A-Za-z0-9]/.test(line)) {
+      out[out.length - 1] = prev + line
+      continue
+    }
+    const last = prev[prev.length - 1]
+    const first = line[0]
+    if (isCjkText(last) && isCjkText(first)) out[out.length - 1] = prev + line
+    else out[out.length - 1] = `${prev} ${line}`
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
 // <<< 自证脚本抽取终点：断行判定
 
 // >>> 自证脚本抽取起点：复制
+/** 收集选区覆盖到的行（坐标 x / end 相对文本层左缘，y 为视口坐标），供复制与译文原文共用。 */
+function collectSelectionRows(layer: HTMLElement, range: Range): CopyRow[] {
+  const bounds = layer.getBoundingClientRect()
+  const rows: CopyRow[] = []
+  let row: CopyRow | undefined
+  for (const node of layer.querySelectorAll<HTMLElement>('span[role="presentation"],br')) {
+    if (!range.intersectsNode(node)) continue
+    if (node.tagName === 'BR') {
+      row = undefined
+      continue
+    }
+    const content = node.firstChild
+    if (!content) continue
+    const part = (content.textContent ?? '').slice(
+      content === range.startContainer ? range.startOffset : 0,
+      content === range.endContainer ? range.endOffset : undefined
+    )
+    if (!part) continue
+    const rect = node.getBoundingClientRect()
+    if (!row) {
+      row = { text: '', x: rect.left - bounds.left, end: 0, y: rect.top, size: rect.height }
+      rows.push(row)
+    }
+    row.text += part
+    row.size = Math.max(row.size, rect.height)
+    row.end = Math.max(row.end, rect.right - bounds.left)
+  }
+  return rows
+}
+
 /** Read only the selected range. Chromium inserts breaks between absolutely
  * positioned spans, whereas the TextLayer's BRs mark actual PDF line ends. */
 function copyPdfSelection(event: React.ClipboardEvent<HTMLDivElement>): void {
@@ -1257,39 +1350,19 @@ function copyPdfSelection(event: React.ClipboardEvent<HTMLDivElement>): void {
   for (const layer of event.currentTarget.querySelectorAll<HTMLElement>('.cw-reader-text-layer')) {
     if (!range.intersectsNode(layer)) continue
     const bounds = layer.getBoundingClientRect()
-    const rows: CopyRow[] = []
-    let row: CopyRow | undefined
-    for (const node of layer.querySelectorAll<HTMLElement>('span[role="presentation"],br')) {
-      if (!range.intersectsNode(node)) continue
-      if (node.tagName === 'BR') {
-        row = undefined
-        continue
-      }
-      const content = node.firstChild
-      if (!content) continue
-      const part = (content.textContent ?? '').slice(
-        content === range.startContainer ? range.startOffset : 0,
-        content === range.endContainer ? range.endOffset : undefined
-      )
-      if (!part) continue
-      const rect = node.getBoundingClientRect()
-      if (!row) {
-        row = { text: '', x: rect.left - bounds.left, end: 0, y: rect.top, size: rect.height }
-        rows.push(row)
-      }
-      row.text += part
-      row.size = Math.max(row.size, rect.height)
-      row.end = Math.max(row.end, rect.right - bounds.left)
-    }
     // 断行判定交给 buildCopyText：栏内按行距、跨栏按排版证据，
-    // 避免双栏重排后相邻行 y 不连续，把段内换行误判成段落边界。
-    const page = buildCopyText(rows, bounds.width)
-    pages.push(
-      normalizePdfText(page)
-        .replace(/(?<=\p{Script=Han})\n(?=\p{Script=Han})/gu, '')
-        .replace(/(?<=[a-z,])\n(?=[a-z])/g, ' ')
-        .replace(/\n{2,}/g, '\n')
+    // 避免双栏重排后相邻行 y 不连续，把段内换行误判成段落边界；
+    // 页眉页脚 / 页码行按版面边缘带剔除，断词与折行由 flowSelectionText 合并。
+    const rows = dropSelectionFurniture(
+      collectSelectionRows(layer, range),
+      bounds.top,
+      bounds.height
     )
+    const page = normalizePdfText(flowSelectionText(buildCopyText(rows, bounds.width))).replace(
+      /\n{2,}/g,
+      '\n'
+    )
+    if (page) pages.push(page)
   }
   const text = pages.join('\n\n')
   if (!text) return
@@ -1297,6 +1370,39 @@ function copyPdfSelection(event: React.ClipboardEvent<HTMLDivElement>): void {
   event.preventDefault()
 }
 // <<< 自证脚本抽取终点：复制
+
+/**
+ * 重建选区文本（划词翻译原文、AI 选区、批注引文共用）：
+ * 按视觉行收集 → 剔除夹带的页眉页脚 / 页码 → 合并断词与折行。
+ * 重建失败时回退到浏览器原生选区文本。
+ */
+function readSelectionText(range: Range, fallback: string): string {
+  try {
+    const ancestor = range.commonAncestorContainer
+    const ancestorElement =
+      ancestor.nodeType === Node.ELEMENT_NODE
+        ? (ancestor as Element)
+        : ancestor.parentElement
+    const scope = ancestorElement?.closest('.cw-reader-backdrop') ?? document
+    const pages: string[] = []
+    for (const layer of scope.querySelectorAll<HTMLElement>('.cw-reader-text-layer')) {
+      if (!range.intersectsNode(layer)) continue
+      const bounds = layer.getBoundingClientRect()
+      if (!(bounds.width > 0) || !(bounds.height > 0)) continue
+      const rows = dropSelectionFurniture(
+        collectSelectionRows(layer, range),
+        bounds.top,
+        bounds.height
+      )
+      if (!rows.length) continue
+      const text = normalizePdfText(flowSelectionText(buildCopyText(rows, bounds.width)))
+      if (text) pages.push(text)
+    }
+    return pages.join('\n\n').trim() || fallback
+  } catch {
+    return fallback
+  }
+}
 
 type TextLayerItemLike = { str?: string; width?: number; transform?: number[] }
 
@@ -2029,7 +2135,10 @@ function extractTextForRects(pageElement: HTMLElement, rects: AnnotationRect[]):
   try {
     range.setStart(start.node, start.offset)
     range.setEnd(end.node, end.offset)
-    return range.toString().replace(/\s+/g, ' ').trim()
+    const native = range.toString()
+    // 与划词翻译同源：剔除夹带的页眉页脚 / 页码，合并断词与折行；引文保持单段空白归一。
+    const cleaned = readSelectionText(range, native)
+    return (cleaned || native).replace(/\s+/g, ' ').trim()
   } catch {
     return ''
   }
@@ -3968,6 +4077,7 @@ export default function PdfReader({
     top: number
     quote: string
     page?: number
+    rects?: AnnotationRect[]
     images: QuickAskImage[]
     requestId?: number
   } | null>(null)
@@ -4850,7 +4960,10 @@ export default function PdfReader({
       reset()
       return
     }
-    const text = rawText.slice(0, 8000)
+    // 选区文本交给 readSelectionText 重建：页脚/页码不夹进正文，断词与折行合并；
+    // 划词翻译的原文、AI 选区与批注引文都取这一份干净文本。
+    const range = selection.getRangeAt(0)
+    const text = readSelectionText(range, rawText).slice(0, 8000)
     setSelectedText((previous) => (previous === text ? previous : text))
 
     const pageRect = pageElement.getBoundingClientRect()
@@ -4865,7 +4978,6 @@ export default function PdfReader({
       w: rect.width / pageRect.width,
       h: rect.height / pageRect.height
     }))
-    const range = selection.getRangeAt(0)
     const rangeRect = range.getBoundingClientRect()
     if (rects.length === 0) {
       if (!(rangeRect.width > 0) || !(rangeRect.height > 0)) {
@@ -5388,74 +5500,6 @@ export default function PdfReader({
     setSelectionPopupOpen(false)
     window.getSelection()?.removeAllRanges()
     openAnnotationPopup(annotation.id, annotation.page, info.anchor)
-  }
-
-  /** 划词翻译弹层「高亮选中并增加注释」：把当前译文对应的选区建成高亮并打开批注弹层。 */
-  const highlightTranslationSelection = () => {
-    const translation = selectionTranslation
-    if (!translation || translation.status !== 'done' || translation.rects.length === 0) return
-    const pageElement = pageRefs.current.get(translation.page)
-    const pageRect = pageElement?.getBoundingClientRect()
-    const box = unionAnnotationRects(translation.rects)
-    const anchor: FloatingAnchor =
-      pageRect && box && pageRect.width > 0 && pageRect.height > 0
-        ? {
-            left: pageRect.left + box.x * pageRect.width,
-            top: pageRect.top + box.y * pageRect.height,
-            right: pageRect.left + (box.x + box.w) * pageRect.width,
-            bottom: pageRect.top + (box.y + box.h) * pageRect.height
-          }
-        : { left: 80, top: 80, right: 80, bottom: 120 }
-    const color = annotationColor || DEFAULT_ANNOTATION_COLOR
-    const existing = annotationsRef.current.find((item) => {
-      if (
-        item.page !== translation.page ||
-        item.kind !== 'highlight' ||
-        item.rects.length !== translation.rects.length
-      ) {
-        return false
-      }
-      return item.rects.every((rect, index) => {
-        const other = translation.rects[index]
-        return (
-          Boolean(other) &&
-          Math.abs(rect.x - other.x) < 0.004 &&
-          Math.abs(rect.y - other.y) < 0.004 &&
-          Math.abs(rect.w - other.w) < 0.004 &&
-          Math.abs(rect.h - other.h) < 0.004
-        )
-      })
-    })
-    if (existing) {
-      setSelectionTranslation(null)
-      window.getSelection()?.removeAllRanges()
-      handleUpdateAnnotation(existing.id, {
-        color,
-        translation: {
-          text: translation.translatedText,
-          source: translation.source,
-          target: translation.target
-        }
-      })
-      openAnnotationPopup(existing.id, existing.page, anchor)
-      return
-    }
-    const annotation = makeReaderAnnotation({
-      page: translation.page,
-      kind: 'highlight',
-      color,
-      rects: translation.rects,
-      text: translation.text,
-      translation: {
-        text: translation.translatedText,
-        source: translation.source,
-        target: translation.target
-      }
-    })
-    commitAnnotations([...annotationsRef.current, annotation])
-    setSelectionTranslation(null)
-    window.getSelection()?.removeAllRanges()
-    openAnnotationPopup(annotation.id, annotation.page, anchor)
   }
 
   /** 区域批注：在页面拖拽框选一块区域并添加评论。 */
@@ -6176,6 +6220,7 @@ export default function PdfReader({
       top: position.top,
       quote: info.text,
       page: info.page,
+      rects: info.rects,
       images: []
     })
   }
@@ -6196,8 +6241,7 @@ export default function PdfReader({
     }
     promptLines.push(askText)
     const prompt = promptLines.join('\n')
-    // 与右侧 AI 栏联动：未在 AI 工具时切到 AI 并展开侧栏，让同一条问答在侧栏也能看到
-    if (rightTool !== 'ai' || !rightSidebarOpen) onRightToolChange?.('ai')
+    // 浮框提问只在原地展开答案，不自动切换 / 展开右侧 AI 侧栏（侧栏仅在用户主动打开时显示历史）
     const requestId = requestQuickAsk({
       scope: recordId,
       text: prompt,
@@ -6205,6 +6249,53 @@ export default function PdfReader({
     })
     setQuickAskUpdate(getQuickAskUpdate(requestId))
     setQuickAsk({ ...quickAsk, phase: 'answer', images: [], requestId })
+  }
+
+  /**
+   * 问 AI 浮框「高亮并标注」：把提问对应的原文选区建成高亮批注，并把这段 AI 解释直接写入批注，
+   * 选区右侧会出现批注标记，点一下即可查看 / 编辑这条解释。
+   */
+  const highlightQuickAsk = () => {
+    if (!quickAsk) return
+    const quote = quickAsk.quote.trim()
+    const rects = quickAsk.rects ?? []
+    if (!quote || !quickAsk.page || rects.length === 0) {
+      showShotNotice('这段选区没有可用的页面位置，无法高亮；可改用批注面板手动添加')
+      return
+    }
+    const answerText = (quickAskUpdate?.answer ?? '').trim()
+    const existing = annotationsRef.current.find(
+      (item) => item.page === quickAsk.page && item.kind === 'highlight' && item.text.trim() === quote
+    )
+    if (existing) {
+      if (answerText) {
+        commitAnnotations(
+          annotationsRef.current.map((item) =>
+            item.id === existing.id
+              ? { ...item, comment: answerText, updatedAt: Date.now() }
+              : item
+          )
+        )
+        showShotNotice('已把这段 AI 解释更新到该高亮的批注里')
+      } else {
+        showShotNotice('这段原文已有高亮批注')
+      }
+      return
+    }
+    const annotation = makeReaderAnnotation({
+      page: quickAsk.page,
+      kind: 'highlight',
+      color: annotationColor || DEFAULT_ANNOTATION_COLOR,
+      rects,
+      text: quote,
+      comment: answerText
+    })
+    commitAnnotations([...annotationsRef.current, annotation])
+    showShotNotice(
+      answerText
+        ? '已高亮这段原文并把 AI 解释写入批注，点选区旁的标记可查看 / 编辑'
+        : '已高亮这段原文'
+    )
   }
 
   const askAgainFromQuickAsk = () => {
@@ -8350,18 +8441,19 @@ export default function PdfReader({
             onMouseDown={(event) => event.stopPropagation()}
           >
             {rightSidebarOpen && (
-              <>
-                <div
-                  className="detail-resizer"
-                  role="separator"
-                  aria-orientation="vertical"
-                  title="拖动调整侧栏宽度，工具栏与阅读区同步伸缩"
-                  onPointerDown={(event) => {
-                    event.preventDefault()
-                    readerDetailResizeRef.current = { x: event.clientX, width: detailWidth }
-                  }}
-                />
-                <div className="cw-reader-detail-slot" style={{ width: detailWidth }}>
+              <div
+                className="detail-resizer"
+                role="separator"
+                aria-orientation="vertical"
+                title="拖动调整侧栏宽度，工具栏与阅读区同步伸缩"
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  readerDetailResizeRef.current = { x: event.clientX, width: detailWidth }
+                }}
+              />
+            )}
+            {rightSidebarOpen && rightTool !== 'ai' && (
+              <div className="cw-reader-detail-slot" style={{ width: detailWidth }}>
               {rightTool === 'detail' && (
                 <div className="cw-reader-info-panel">
                   {detailPanel ?? (
@@ -8404,9 +8496,19 @@ export default function PdfReader({
                   <DesktopLauncherPanel onOpenPlugins={() => onOpenPlugins?.()} />
                 </div>
               )}
-              {rightTool === 'ai' && (
-                <div className="cw-reader-tool-panel">
-                  <AiAssistantPanel
+              </div>
+            )}
+            {/* AI 助手常驻挂载：划词 / 截图「问 AI」浮框需要在线面板承接问答（同 scope 认领请求）。
+                未展开 AI 侧栏时只隐藏不卸载，避免发送问答时打开侧栏、引起整页跳动。 */}
+            <div
+              className="cw-reader-detail-slot cw-reader-ai-slot"
+              style={{
+                width: detailWidth,
+                display: rightSidebarOpen && rightTool === 'ai' ? undefined : 'none'
+              }}
+            >
+              <div className="cw-reader-tool-panel">
+                <AiAssistantPanel
                     paper={{
                       recordId,
                       title: aiPaper?.title || fileName,
@@ -8431,11 +8533,8 @@ export default function PdfReader({
                     onSaveAnnotation={saveAiAnswerAsAnnotation}
                     onImportLiterature={onImportLiterature}
                   />
-                </div>
-              )}
-                </div>
-              </>
-            )}
+              </div>
+            </div>
             <RightToolRail
               mode={rightSidebarOpen ? rightTool : null}
               showDetail
@@ -8578,6 +8677,7 @@ export default function PdfReader({
             onSubmit={submitQuickAsk}
             onClose={closeQuickAsk}
             onAskAgain={quickAsk.phase === 'answer' ? askAgainFromQuickAsk : undefined}
+            onHighlight={highlightQuickAsk}
             onJumpToPage={(target) => goToPage(target)}
             onStartDrag={(event) =>
               startPopupDrag('quickask', event, quickAsk.left, quickAsk.top)
@@ -8836,15 +8936,6 @@ export default function PdfReader({
                   title="复制译文"
                 >
                   <UiIcon name="copy" />
-                </button>
-                <button
-                  type="button"
-                  className="cw-reader-translation-highlight cw-icon-btn"
-                  aria-label="高亮选中并增加注释"
-                  onClick={highlightTranslationSelection}
-                  title="高亮选中并增加注释"
-                >
-                  <UiIcon name="highlight-plus" />
                 </button>
                 <button
                   type="button"

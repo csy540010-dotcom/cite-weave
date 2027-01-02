@@ -26,6 +26,8 @@ export type QuickAskPopupProps = {
   onMove?: (left: number, top: number) => void
   onAskAgain?: () => void
   onJumpToPage?: (page: number) => void
+  /** 把这段原文高亮并写入 AI 标注（PDF 阅读器传入；文章页不传） */
+  onHighlight?: () => void
 }
 
 const PHASE_LABEL: Record<string, string> = {
@@ -99,7 +101,8 @@ export default function QuickAskPopup({
   onStartDrag,
   onMove,
   onAskAgain,
-  onJumpToPage
+  onJumpToPage,
+  onHighlight
 }: QuickAskPopupProps) {
   const savedSizeRef = useRef<SavedQuickAskSize | null>(null)
   if (!savedSizeRef.current) savedSizeRef.current = readSavedQuickAskSize()
@@ -107,6 +110,7 @@ export default function QuickAskPopup({
   const [draft, setDraft] = useState('')
   const [images, setImages] = useState<QuickAskImage[]>(() => initialImages ?? [])
   const [copied, setCopied] = useState(false)
+  const [highlighted, setHighlighted] = useState(false)
   const [boxWidth, setBoxWidth] = useState(() => savedSizeRef.current?.width ?? DEFAULT_WIDTH)
   const [inputHeight, setInputHeight] = useState<number | null>(
     () => savedSizeRef.current?.inputHeight ?? null
@@ -199,6 +203,12 @@ export default function QuickAskPopup({
   const submit = () => {
     if (!canSend) return
     onSubmit(draft.trim(), images)
+  }
+
+  const highlightAnswer = () => {
+    if (!onHighlight || !answer.trim() || !quote.trim()) return
+    onHighlight()
+    setHighlighted(true)
   }
 
   const copyAnswer = () => {
@@ -437,9 +447,31 @@ export default function QuickAskPopup({
 
       {mode === 'answer' && (
           <div className="cw-quickask-foot">
-            <span className="cw-quickask-sync" title="同一条问答已写入右侧 AI 对话，可继续追问或使用工具">
-              已同步到右侧 AI 栏
-            </span>
+            {onHighlight ? (
+              <button
+                type="button"
+                className={`cw-quickask-annotate ${highlighted ? 'is-done' : ''}`}
+                disabled={phase !== 'done' || !answer.trim() || !quote.trim()}
+                onClick={highlightAnswer}
+                title={
+                  highlighted
+                    ? '已高亮原文并把这段解释写入批注，点选区旁的标记可查看 / 编辑'
+                    : '把选中原文高亮，并把这段解释直接写成它旁边的批注'
+                }
+                aria-label={
+                  highlighted
+                    ? '已高亮原文并把这段解释写入批注'
+                    : '高亮选中原文并注释'
+                }
+              >
+                <UiIcon name={highlighted ? 'check' : 'highlight-plus'} size={14} />
+                <span>{highlighted ? '已写入批注' : '高亮并注释'}</span>
+              </button>
+            ) : (
+              <span className="cw-quickask-sync" title="同一条问答已写入右侧 AI 对话，可继续追问或使用工具">
+                已同步到右侧 AI 栏
+              </span>
+            )}
             <span className="cw-quickask-actions">
               <button
                 type="button"

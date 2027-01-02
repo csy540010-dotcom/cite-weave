@@ -468,9 +468,13 @@ export default function ReaderLeftSidebar({
           )
         })}
       </div>
-      {open && (
+      {/* 随记面板常驻：侧栏收起时只隐藏不卸载，再次打开不重新载入、不丢正在输入的草稿 */}
+      {(open || tool === 'quicknotes') && (
         <>
-          <div className="cw-reader-left-slot" style={{ width }}>
+          <div
+            className="cw-reader-left-slot"
+            style={{ width: open ? width : 0, display: open ? undefined : 'none' }}
+          >
             {tool === 'outline' && (
               <OutlinePanel outline={outline} page={page} onJumpToPage={onJumpToPage} />
             )}
@@ -524,13 +528,15 @@ export default function ReaderLeftSidebar({
               <QuickNotesPanel target={quickNoteTarget} page={page} selectedText={selectedText} />
             )}
           </div>
-          <div
-            className="detail-resizer"
-            role="separator"
-            aria-orientation="vertical"
-            title="拖动调整左侧栏宽度"
-            onPointerDown={onResizeStart}
-          />
+          {open && (
+            <div
+              className="detail-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              title="拖动调整左侧栏宽度"
+              onPointerDown={onResizeStart}
+            />
+          )}
         </>
       )}
     </aside>

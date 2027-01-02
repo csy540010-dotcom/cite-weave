@@ -354,7 +354,8 @@ function citationInline(metrics: CitationMetric[] | undefined): Array<{ source: 
     const count = typeof m.count === 'number'
       ? m.count
       : typeof m.citationCount === 'number' ? m.citationCount : undefined
-    if (typeof count === 'number') result.push({ source: m.source, count })
+    // 没有引用（0 次）就不展示，避免列表里出现一堆 0 OA / 0 S2
+    if (typeof count === 'number' && count > 0) result.push({ source: m.source, count })
   }
   return result
 }
@@ -632,7 +633,11 @@ export default function LibraryView({
   }, [notesByRecord])
 
   const columnOrder = columnsPref.order.filter(key => !isArticles || !['year', 'if', 'citations'].includes(key))
-  const visibleColumns = columnOrder.filter((key) => !columnsPref.hidden[key])
+  // 当前列表里没有任何一条有引用次数时，整个「引用次数」列不显示
+  const hasCitationData = records.some((record) => citationInline(record.metadata?.citationMetrics).length > 0)
+  const visibleColumns = columnOrder
+    .filter((key) => !columnsPref.hidden[key])
+    .filter((key) => key !== 'citations' || hasCitationData)
 
   const persistColumns = (updater: (prev: LibraryColumnsPrefs) => LibraryColumnsPrefs) => {
     setColumnsPref((prev) => {

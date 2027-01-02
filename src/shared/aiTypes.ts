@@ -77,18 +77,41 @@ export const AI_TUNING_DEFAULTS: AiTuning = {
   context: 'standard'
 }
 
-/** 单次请求随提示词附带的文献正文字符上限（按档位）。每条提问都会重新附带这份正文。 */
+/**
+ * 单次请求随提示词附带的文献正文字符上限（按档位）。
+ * - 标准档默认 10000 字（约 5k–8k tokens），在「回答质量」与「每条提问都重发正文的额度消耗」之间取平衡；
+ * - 正文按固定顺序摘录成稳定前缀，不同提问只在尾部追加少量相关页，便于模型端前缀缓存命中；
+ * - 完整档保留 36000 字，仅在需要通读全文时手动选择。
+ */
 export const AI_CONTEXT_BUDGETS: Record<AiContextLevel, number> = {
-  eco: 14000,
-  standard: 36000,
-  full: 72000
+  eco: 6000,
+  standard: 10000,
+  full: 36000
 }
 
 /** 附加对比文献 / 上传文件的总字符上限（按档位）。 */
 export const AI_EXTRA_CONTEXT_BUDGETS: Record<AiContextLevel, number> = {
-  eco: 6000,
-  standard: 14000,
-  full: 24000
+  eco: 3000,
+  standard: 6000,
+  full: 16000
+}
+
+/**
+ * 默认随提示词附带的「文献库全部文献索引」字符上限（按档位）。
+ * 索引只含标题/作者/年份/期刊/DOI，预算有余时再补摘要节选；内容只随文献库变化，
+ * 属于稳定前缀，可被模型端前缀缓存；同一会话内复用 Codex 线程时后续提问不再重传。
+ */
+export const AI_LIBRARY_INDEX_BUDGETS: Record<AiContextLevel, number> = {
+  eco: 2500,
+  standard: 5000,
+  full: 12000
+}
+
+/** 自动带出的「文献库中与本问题相关的其他文献（摘要）」字符上限（按档位）。 */
+export const AI_RELATED_LIBRARY_BUDGETS: Record<AiContextLevel, number> = {
+  eco: 1000,
+  standard: 2000,
+  full: 4000
 }
 
 // ---------------------------------------------------------------- MinerU 解析
@@ -170,6 +193,13 @@ export type ExternalAgentStartPayload = {
   cwd?: string
   /** 原生动态工具（仅 Codex app-server 使用）；为空则不注册 */
   toolSpecs?: ExternalAgentToolSpec[]
+  /**
+   * 同一段对话复用的线程键（仅 Codex app-server 使用）：
+   * 相同键的连续提问复用同一个 Codex 线程，后续只需发送 deltaPrompt，不再重传系统提示与历史。
+   */
+  threadKey?: string
+  /** 复用线程时本轮实际发送的增量内容（新提问 + 本轮可变上下文）；线程不可用时回退到完整 prompt。 */
+  deltaPrompt?: string
 }
 
 /** 渲染端执行完外部 Agent 的工具调用后回传结果 */

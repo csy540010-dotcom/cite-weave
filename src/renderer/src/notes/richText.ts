@@ -119,10 +119,11 @@ export function isProbablyHtml(text: string): boolean {
   return Boolean(text) && HTML_HINT_RE.test(text)
 }
 
-/** 校验并规范化链接；只允许 http/https/mailto，其余返回 null。 */
+/** 校验并规范化链接；允许 http/https/mailto 与文献库内部链接 citeweave://library|article/<id>，其余返回 null。 */
 export function normalizeLinkUrl(raw: string): string | null {
   const value = String(raw || '').trim()
   if (!value) return null
+  if (/^citeweave:\/\/(?:library|article)\/[A-Za-z0-9_.:-]{1,120}$/.test(value)) return value
   if (/^(https?:\/\/|mailto:)/i.test(value)) return value
   if (value.startsWith('//')) return null
   if (/^www\./i.test(value)) return `https://${value}`

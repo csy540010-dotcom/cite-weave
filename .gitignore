@@ -44,6 +44,10 @@ android-app/builds/
 # 本地临时脚本/日志（不入公开仓库）
 .tmp-*
 
+# 自建 OTA 热更新服务的发布数据（manifest + 内容寻址资产，属本地产物，不入库）
+tools/ota-server/data/
+android-app/.tmp-ota-export/
+
 # 设计迭代截图（本地参考，公开仓库不收纳）
 design/_preview/
 # 高清参考图（仅本地留档，构建用 build/icon.ico）

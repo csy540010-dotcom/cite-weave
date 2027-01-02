@@ -2128,6 +2128,265 @@ html.cw-quicknote-window #root {
   gap: 2px;
 }
 
+/* ===== 浏览方式切换：上下滑动列表 / 左右翻页 ===== */
+.cw-wnotes-browse-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 2px;
+  border: 1px solid #dcdcdc;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.cw-wnotes-browse-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #666666;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cw-wnotes-browse-btn:hover {
+  color: #4c38a0;
+}
+
+.cw-wnotes-browse-btn.is-active {
+  background: #f1edfb;
+  color: #4c38a0;
+  font-weight: 650;
+}
+
+.cw-wnotes-pager {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  overflow: hidden;
+  background: #fbfaff;
+}
+
+.cw-wnotes-pager-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.cw-wnotes-pager-card {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 18px 22px 22px;
+  border: 1px solid #e6e3f1;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px -20px rgba(58, 46, 132, 0.28);
+}
+
+.cw-wnotes-pager-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cw-wnotes-pager-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1f2430;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cw-wnotes-pager-meta {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cw-wnotes-pager-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #f1effa;
+  color: #5b4fc4;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.cw-wnotes-pager-chip.is-folder {
+  background: #fdf3e3;
+  color: #9a6a1f;
+}
+
+.cw-wnotes-pager-chip.is-tag {
+  background: #eef3fb;
+  color: #3d5f9c;
+}
+
+.cw-wnotes-pager-content {
+  flex: 1;
+  min-height: 0;
+  color: #2b2f3c;
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+.cw-wnotes-pager-content > :first-child {
+  margin-top: 0;
+}
+
+.cw-wnotes-pager-content img {
+  max-width: 100%;
+  border-radius: 8px;
+}
+
+.cw-wnotes-pager-content a {
+  color: #4c38a0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.cw-wnotes-pager-content a[href^='citeweave://']::before {
+  content: '📄 ';
+}
+
+.cw-wnotes-pager-content blockquote {
+  margin: 8px 0;
+  padding: 4px 12px;
+  border-left: 3px solid #d6cdf0;
+  color: #5b566e;
+}
+
+.cw-wnotes-pager-content code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f4f2fb;
+  font-size: 0.92em;
+}
+
+.cw-wnotes-pager-content pre {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7f6fb;
+  overflow-x: auto;
+}
+
+.cw-wnotes-pager-todos {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cw-wnotes-pager-todos li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #2b2f3c;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.cw-wnotes-pager-todos li.is-done {
+  color: #9aa0b4;
+  text-decoration: line-through;
+}
+
+.cw-wnotes-pager-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid #c9c4dd;
+  border-radius: 5px;
+  color: #ffffff;
+  font-size: 11px;
+}
+
+.cw-wnotes-pager-todos li.is-done .cw-wnotes-pager-check {
+  border-color: #6b5bd2;
+  background: #6b5bd2;
+}
+
+.cw-wnotes-pager-empty {
+  color: #9aa0b4;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.cw-wnotes-pager-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.cw-wnotes-pager-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid #dcd8ec;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #463f66;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.cw-wnotes-pager-btn:hover:not(:disabled) {
+  border-color: #b9a9d9;
+  background: #f7f4ff;
+}
+
+.cw-wnotes-pager-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cw-wnotes-pager-indicator {
+  min-width: 96px;
+  text-align: center;
+  color: #66607f;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .cw-wnotes-table-head .cw-wnotes-col-actions {
   padding-right: 6px;
   justify-content: flex-end;
@@ -2254,9 +2513,9 @@ html.cw-quicknote-window #root {
 
 .cw-wnotes-editor-meta {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 12px 16px;
   padding-bottom: 10px;
   border-bottom: 1px solid #eef0f4;
 }
@@ -2264,10 +2523,17 @@ html.cw-quicknote-window #root {
 .cw-wnotes-meta-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   color: #8d94a8;
   font-size: 11px;
+  line-height: 1.4;
+}
+
+.cw-wnotes-meta-field > span {
+  display: block;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .cw-wnotes-meta-field.cw-wnotes-tags-field {
@@ -2275,23 +2541,49 @@ html.cw-quicknote-window #root {
   min-width: 220px;
 }
 
-.cw-wnotes-meta-field input {
+.cw-wnotes-meta-field > input {
   box-sizing: border-box;
   width: 100%;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   border: 1px solid #e3e5ee;
-  border-radius: 6px;
-  background: #fafafc;
+  border-radius: 8px;
+  background: #ffffff;
   color: #3c4356;
   font-family: inherit;
   font-size: 12px;
   outline: none;
 }
 
-.cw-wnotes-meta-field input:focus {
+.cw-wnotes-meta-field > input:focus {
   border-color: #7b6ee0;
   background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
+}
+
+/* 「保存到」下拉：与标签输入框等高对齐 */
+.cw-wnotes-save-field {
+  flex: 0 0 190px;
+  min-width: 160px;
+}
+
+.cw-wnotes-folder-select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #e2e6f0;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #33384d;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
+.cw-wnotes-folder-select:focus {
+  border-color: #7b6ee0;
   box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
 }
 
@@ -2412,25 +2704,42 @@ html.cw-quicknote-window #root {
 }
 
 
-/* 随记内页：标签以“添加”方式维护（胶囊 + 添加按钮） */
+/* 随记内页 / 浮窗：标签以“添加 + 点选候选”方式维护（胶囊 + 添加按钮 + 候选标签） */
 .cw-wnotes-editor-meta .cw-wnotes-tags-field {
-  flex: 1;
-  min-width: 260px;
+  flex: 1 1 320px;
+  min-width: 240px;
+}
+
+.cw-wnotes-tag-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
 }
 
 .cw-wnotes-tag-editor {
+  display: flex;
+  align-items: center;
   min-height: 30px;
   padding: 3px 6px;
   border: 1px solid #e2e6f0;
   border-radius: 8px;
   background: #ffffff;
+  box-sizing: border-box;
+}
+
+.cw-wnotes-tag-editor:focus-within {
+  border-color: #7b6ee0;
+  box-shadow: 0 0 0 3px rgba(123, 110, 224, 0.12);
 }
 
 .cw-wnotes-tag-list {
   display: flex;
+  flex: 1;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .cw-wnotes-tag-chip {
@@ -2474,19 +2783,8 @@ html.cw-quicknote-window #root {
   color: #3a3d82;
 }
 
-.cw-wnotes-tag-input {
-  flex: 1;
-  min-width: 120px;
-  height: 22px;
-  padding: 0 4px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: #33384d;
-  font-size: 12px;
-}
-
 .cw-wnotes-tag-add {
+  flex: none;
   height: 22px;
   padding: 0 9px;
   border: 1px dashed #c3c9e8;
@@ -2506,4 +2804,127 @@ html.cw-quicknote-window #root {
 .cw-wnotes-tag-add:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.cw-wnotes-tag-input,
+.cw-wnotes-meta-field .cw-wnotes-tag-input {
+  flex: 1 1 110px;
+  width: auto;
+  min-width: 100px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: #33384d;
+  font-size: 12px;
+}
+
+.cw-wnotes-tag-input:focus,
+.cw-wnotes-meta-field .cw-wnotes-tag-input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.cw-wnotes-tag-suggest {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 22px;
+}
+
+.cw-wnotes-tag-suggest-label {
+  flex: none;
+  color: #a3a7b8;
+  font-size: 10.5px;
+}
+
+.cw-wnotes-tag-suggest-chip {
+  max-width: 170px;
+  height: 22px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px dashed #d5d8ee;
+  border-radius: 999px;
+  background: #fafaff;
+  color: #6b6f9e;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.cw-wnotes-tag-suggest-chip:hover {
+  border-color: #9aa2e0;
+  background: #eef1ff;
+  color: #4b4f9e;
+}
+
+/* 列表行左侧拖拽把手：只有按住把手才拖动，点击整行可靠打开随记 */
+.cw-wnotes-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 28px;
+  margin-left: -6px;
+  border-radius: 5px;
+  color: #c2bfd0;
+  cursor: grab;
+  opacity: 0.45;
+  transition:
+    opacity 0.12s ease,
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.cw-wnotes-row:hover .cw-wnotes-drag-handle {
+  opacity: 1;
+}
+
+.cw-wnotes-drag-handle:hover {
+  background: #efedf8;
+  color: #6b5bd2;
+}
+
+.cw-wnotes-drag-handle:active {
+  cursor: grabbing;
+}
+
+.cw-wnotes-row:focus-visible {
+  outline: 2px solid #b9aef2;
+  outline-offset: -2px;
+}
+
+/* 提示条里的「撤销」按钮 */
+.cw-notes-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.cw-notes-notice-undo {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cw-notes-notice-undo:hover {
+  background: rgba(255, 255, 255, 0.3);
 }

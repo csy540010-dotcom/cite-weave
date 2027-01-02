@@ -2,7 +2,7 @@
  * Agent 工具协议（渲染端实现）：
  * - 提示词约定：需要调用工具时，模型只输出
  *   <tool_call>{"name":"工具名","arguments":{...}}</tool_call>
- *   渲染端解析后执行工具，并把结果作为观察再次发给模型，直到给出最终回答（最多 4 轮）。
+ *   渲染端解析后执行工具，并把结果作为观察再次发给模型，直到给出最终回答（最多 2 轮）。
  * - 读工具自动执行；写工具（write_note）由界面先请求用户批准。
  * - 工具结果回传前截断，避免撑爆上下文。
  */
@@ -24,7 +24,8 @@ import { findAvailableTemplate, loadAllTemplates } from '../reading/noteTemplate
 import type { ReaderNoteTemplateNode } from '../reading/readerNotes'
 import { markdownToPlainText, normalizeOutlineNodes } from '../reading/outlineOrganizer'
 
-export const AGENT_MAX_ROUNDS = 4
+/** Agent 工具调用最大轮次（原 4 轮；每多一轮都要重发整段系统提示词与历史，2 轮已足够绝大多数找文献/写笔记场景）。 */
+export const AGENT_MAX_ROUNDS = 2
 
 export type AgentToolCall = { name: string; arguments: Record<string, unknown> }
 

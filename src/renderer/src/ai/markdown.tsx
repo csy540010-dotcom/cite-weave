@@ -17,7 +17,7 @@ export type MarkdownOptions = {
 }
 
 const INLINE_PATTERN =
-  /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*|\$(?:[^$\n\\]|\\.){1,160}?\$|\[(?:p{1,2}\.\s*\d{1,4}(?:\s*[-–—~]\s*\d{1,4})?|第\s*\d{1,4}(?:\s*[-–—~]\s*\d{1,4})?\s*页)\]|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g
+  /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*|\$(?:[^$\n\\]|\\.){1,160}?\$|\\\((?:(?:\\[^\n])|[^\\\n]){1,400}?\\\)|\\\[(?:(?:\\[^\n])|[^\\\n]){1,400}?\\\]|\[(?:p{1,2}\.\s*\d{1,4}(?:\s*[-–—~]\s*\d{1,4})?|第\s*\d{1,4}(?:\s*[-–—~]\s*\d{1,4})?\s*页)\]|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g
 
 function parseCitation(token: string): { start: number; end: number } | null {
   const match = token.match(
@@ -262,6 +262,12 @@ function renderInline(
       } else {
         nodes.push(...renderPlainText(token, `${keyPrefix}-d${index}`))
       }
+    } else if (
+      (token.startsWith('\\(') && token.endsWith('\\)') && token.length > 4) ||
+      (token.startsWith('\\[') && token.endsWith('\\]') && token.length > 4)
+    ) {
+      // \( ... \) / \[ ... \] 行内出现的公式（不少模型会输出这种分隔符而不是 $...$）
+      nodes.push(<MathFormula key={key} latex={token.slice(2, -2)} />)
     } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
       nodes.push(
         <code key={key} className="cw-ai-code">
@@ -374,6 +380,79 @@ export default function Markdown({
         />
       )
       continue
+    }
+
+    // 块级公式：\[ ... \]（单行或多行；部分模型会用这种分隔符）
+    if (trimmed.startsWith('\\[')) {
+      flushParagraph()
+      const rest = trimmed.slice(2)
+      let math = ''
+      const inlineEnd = rest.indexOf('\\]')
+      if (inlineEnd >= 0) {
+        math = rest.slice(0, inlineEnd)
+        cursor += 1
+      } else {
+        const parts: string[] = []
+        if (rest.trim()) parts.push(rest)
+        cursor += 1
+        while (cursor < lines.length) {
+          const current = lines[cursor]
+          const endIndex = current.indexOf('\\]')
+          if (endIndex >= 0) {
+            parts.push(current.slice(0, endIndex))
+            cursor += 1
+            break
+          }
+          parts.push(current)
+          cursor += 1
+        }
+        math = parts.join('\n')
+      }
+      blocks.push(
+        <div key={`mathblock${key++}`} className="cw-ai-math-block-wrap">
+          <MathFormula latex={math} display />
+        </div>
+      )
+      continue
+    }
+
+    // 块级公式：\begin{equation} / \begin{align} 等环境（多行直到对应的 \end{...}）
+    const mathEnv = trimmed.match(
+      /^\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|multline\*?|flalign\*?|aligned|alignedat|gathered|split|cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|array)\b/
+    )
+    if (mathEnv) {
+      flushParagraph()
+      const env = mathEnv[1]
+      const endToken = `\\end{${env}}`
+      const parts: string[] = []
+      let current = trimmed
+      let closed = false
+      for (;;) {
+        const endIndex = current.indexOf(endToken)
+        if (endIndex >= 0) {
+          parts.push(current.slice(0, endIndex + endToken.length))
+          cursor += 1
+          closed = true
+          break
+        }
+        parts.push(current)
+        cursor += 1
+        if (cursor >= lines.length) break
+        current = lines[cursor]
+      }
+      const math = closed ? parts.join('\n') : trimmed
+      if (!closed) {
+        // 没找到对应的 \end：不要吞掉后面的段落，还原游标并按普通文本处理
+        cursor -= parts.length
+      }
+      if (closed) {
+        blocks.push(
+          <div key={`mathblock${key++}`} className="cw-ai-math-block-wrap">
+            <MathFormula latex={math} display />
+          </div>
+        )
+        continue
+      }
     }
 
     // 块级公式：$$ ... $$（单行或多行）
