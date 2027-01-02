@@ -29,7 +29,7 @@ files:
   # 字体/版面模型/ cmap 不随包分发，首次翻译时由 BabelDOC 按需下载到用户数据目录
   - '!resources/pdf2zh-runtime/**'
   # 以下依赖仅在渲染进程使用，已由 Vite 打包进 out/renderer，运行期不需要再带一份
-  - '!node_modules/katex/**'
+  # （katex 不能剔除：主进程重排公式渲染 require('katex')，且中继服务读取 node_modules/katex/dist）
   - '!node_modules/codemirror/**'
   - '!node_modules/@codemirror/**'
   - '!node_modules/@lezer/**'
